@@ -474,7 +474,7 @@ const SEEDREAM: FamilySpec = {
       F("mode", "string", T("优化模式（lite / flash 不支持 fast）", "Mode (fast is not supported by lite / flash)"), { choices: ["standard", "fast"] }),
     ]),
     S("output_format", T("输出格式", "Output format"), { choices: ["png", "jpeg"] }),
-    S("background", T("透明通道", "Transparency"), { choices: ["transparent", "opaque"], models: SEEDREAM_PRO_FLASH }),
+    S("background", T("透明底（图生图编辑：输入须为 1 张含透明像素的 PNG，输出须 png，与图层拆分互斥；不含透明像素的素材请去底后重传）", "Transparent background (image-editing: input must be 1 PNG containing transparent pixels, output png, mutually exclusive with layer decomposition)"), { choices: ["transparent", "opaque"], models: SEEDREAM_PRO_FLASH }),
     S("response_format", T("返回方式", "Response format"), { choices: ["url", "b64_json"] }),
     S("sequential_image_generation", T("组图模式", "Series mode"), { choices: ["auto", "disabled"], models: SEEDREAM_LITE }),
     O("sequential_image_generation_options", T("组图配置（仅 sequential_image_generation=auto 时生效）", "Series options (only when sequential_image_generation=auto)"), [
@@ -484,6 +484,15 @@ const SEEDREAM: FamilySpec = {
     B("watermark", T("水印（右下角「AI 生成」）", 'Watermark ("AI generated" bottom-right)')),
   ],
   doc: "https://cloud.tencent.com/document/product/1823/136609",
+  validateBody: (body) => {
+    if (body["background"] === "transparent") {
+      if (body["layer_decomposition"] === true) return t("gen.rule.seedream.transparentLayer");
+      const n = Array.isArray(body["images"]) ? body["images"].length : 0;
+      if (n !== 1) return t("gen.rule.seedream.transparentImages", { n: String(n) });
+      if (body["output_format"] === "jpeg") return t("gen.rule.seedream.transparentJpeg");
+    }
+    return undefined;
+  },
   parse: (resp) => syncResult(b64UrlsOf(resp["data"]), resp),
 };
 
@@ -1122,13 +1131,13 @@ const VIDU_VIDEO: FamilySpec = {
       ],
     },
     "image-to-video": {
-      models: ["vidu-video-q4-preview", "vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q3", "vidu-video-q2", "vidu-video-q2-pro", "vidu-video-q2-turbo"],
+      models: ["vidu-video-q4-preview", "vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q2-pro", "vidu-video-q2-turbo"],
       params: [
         VIDU_IMAGES(T("首帧图（1 张，URL 或本地文件）", "First-frame image (1; URL or local file)"), true),
         S("prompt", T("提示词（≤5000 字符）", "Prompt (<=5000 chars)")),
         VIDU_AUDIO,
         VIDU_AUDIO_TYPE,
-        S("voice_id", T("音色 ID（q3 不生效）", "Voice ID (not for q3)")),
+        S("voice_id", T("音色 ID（q3 系不生效）", "Voice ID (not for q3 series)")),
         VIDU_IS_REC,
         VIDU_BGM,
         VIDU_DURATION,
@@ -1138,7 +1147,7 @@ const VIDU_VIDEO: FamilySpec = {
       ],
     },
     "start-end-to-video": {
-      models: ["vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q3", "vidu-video-q2", "vidu-video-q2-pro", "vidu-video-q2-turbo"],
+      models: ["vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q2-pro", "vidu-video-q2-turbo"],
       params: [
         VIDU_IMAGES(T("首尾帧（2 张，分辨率相近；URL 或本地文件）", "First and last frames (2, similar resolution; URL or local file)"), true),
         S("prompt", T("提示词（≤5000 字符）", "Prompt (<=5000 chars)")),
@@ -1152,7 +1161,7 @@ const VIDU_VIDEO: FamilySpec = {
       ],
     },
     "reference-to-video": {
-      models: ["vidu-video-q4-preview", "vidu-video-q3-turbo", "vidu-video-q3", "vidu-video-q2", "vidu-video-q2-pro", "vidu-video-q2-turbo"],
+      models: ["vidu-video-q4-preview", "vidu-video-q3-turbo", "vidu-video-q3", "vidu-video-q2-pro", "vidu-video-q2"],
       params: [
         A("subjects", T("主体集合（方式一；与 images/videos 二选一；prompt 中 @name 引用）", "Subjects (mode 1; either this or images/videos; referenced as @name)"), {
           media: [IMG("dataUrl", ["images"]), MEDIA("dataUrl", ["videos"], { formats: ["mp4", "avi", "mov"], maxBytes: 20_000_000 })],
@@ -1160,7 +1169,7 @@ const VIDU_VIDEO: FamilySpec = {
             F("name", "string", T("主体名称（prompt 中 @name 引用）", "Subject name (@name in prompt)"), { required: true }),
             F("images", "array", T("主体图片（最多 3 张，URL 或本地文件；与 videos 二选一）", "Subject images (up to 3; URL or local file; either this or videos)")),
             F("videos", "array", T("主体视频（仅 q2-pro，URL 或本地文件；与 images 二选一）", "Subject videos (q2-pro only, URL or local file; either this or images)")),
-            F("voice_id", "string", T("主体音色 ID（q3 不生效）", "Subject voice ID (not for q3)")),
+            F("voice_id", "string", T("主体音色 ID（q3 系不生效）", "Subject voice ID (not for q3 series)")),
           ],
         }),
         VIDU_IMAGES(T("参考图（方式二，1~3 张，URL 或本地文件）", "Reference images (mode 2, 1~3; URL or local file)"), false),
@@ -1937,11 +1946,11 @@ const MUREKA_N = N("n", T("生成数量 [1, 3]（默认 1，按生成数量计�
  *   generation              歌词成曲（--lyrics 必填，风格提示词 ≤1024）
  *   easy-generation         提示词成曲（--prompt 必填 ≤2000，--styles 风格枚举）
  *   instrumental-generation 纯音乐（--prompt 必填 ≤1024）
- * 输出统一为 choices[].url（临时地址 12 小时）；n 默认 2 按首计费，仅需 1 首显式传 --n 1。
+ * 输出统一为 choices[].url（临时地址 12 小时）；n 默认 1 按生成数量计费。
  */
 const MUREKA_MUSIC: FamilySpec = {
   id: "mureka-music",
-  // 族级上限取各接口最大（提示词成曲 2000）；歌词成曲 / 纯音乐的 1024 在接口级 validateBody 精确校验
+  // 族级 2000 = 提示词成曲；歌词成曲 / 纯音乐 1024 在 APIS 注册处接口级覆盖（checkBody 与 Web 提示均取接口值）
   maxPromptChars: 2000,
   kind: "audio",
   models: ["mureka-music-v9"],
@@ -1957,8 +1966,6 @@ const MUREKA_MUSIC: FamilySpec = {
       validateBody: (body) => {
         const lyrics = str(body["lyrics"]) ?? "";
         if ([...lyrics].length > MUREKA_LYRICS_MAX) return t("gen.rule.mureka.lyricsTooLong", { len: [...lyrics].length, max: MUREKA_LYRICS_MAX });
-        const prompt = str(body["prompt"]) ?? "";
-        if ([...prompt].length > MUREKA_PROMPT_MAX) return t("gen.rule.mureka.promptTooLong", { len: [...prompt].length, max: MUREKA_PROMPT_MAX });
         return undefined;
       },
     },
@@ -1974,11 +1981,6 @@ const MUREKA_MUSIC: FamilySpec = {
         S("prompt", T("纯音乐提示词（风格与场景，无人声，≤1024 字符）", "Instrumental prompt (style and scene, no vocals, <=1024 chars)"), { required: true }),
         MUREKA_N,
       ],
-      validateBody: (body) => {
-        const prompt = str(body["prompt"]) ?? "";
-        if ([...prompt].length > MUREKA_PROMPT_MAX) return t("gen.rule.mureka.promptTooLong", { len: [...prompt].length, max: MUREKA_PROMPT_MAX });
-        return undefined;
-      },
     },
   },
   doc: "https://cloud.tencent.com/document/product/1823/138805",
@@ -2319,6 +2321,8 @@ export interface ApiRef {
   params: ParamSpec[];
   doc: string | string[];
   requestNote?: ParamText;
+  /** 提示词长度上限（缺省用族值；接口与族不同时覆盖，如 Mureka 歌词成曲 / 纯音乐 1024 vs 提示词成曲 2000） */
+  maxPromptChars?: number;
   /** 接口级校验（请求体合并后） */
   validateBody?(body: Obj): string | undefined;
   /** 同步接口：提交即返回结果（不轮询）。默认跟族走，个别接口覆盖（如 ASR 同步直转） */
@@ -2336,6 +2340,8 @@ interface ApiDecl {
   params?: ParamSpec[];
   modelNote?: ParamText;
   validateBody?(body: Obj): string | undefined;
+  /** 覆盖族的提示词长度上限（同族各接口上限不同时用） */
+  maxPromptChars?: number;
   /** 覆盖族的 sync（同一族里有同步、异步两种接口时） */
   sync?: boolean;
 }
@@ -2352,6 +2358,7 @@ const apiRefOf = (d: ApiDecl): ApiRef => {
     params: d.params ?? ep?.params ?? d.family.params ?? [],
     doc: d.family.doc,
     requestNote: d.family.requestNote,
+    maxPromptChars: d.maxPromptChars ?? d.family.maxPromptChars,
     validateBody: d.validateBody ?? ep?.validateBody,
     sync: d.sync ?? d.family.sync,
   };
@@ -2419,9 +2426,9 @@ export const APIS: ApiRef[] = [
   apiRefOf({ id: "wand/minimax-tts/sync_design", family: VOICE_DESIGN }),
   apiRefOf({ id: "wand/dubbing/async_generation", family: DUB }),
   apiRefOf({ id: "wand/minimax-music/generation", family: MINIMAX_MUSIC }),
-  apiRefOf({ id: "wand/mureka-music/generation", family: MUREKA_MUSIC, apiName: "generation" }),
+  apiRefOf({ id: "wand/mureka-music/generation", family: MUREKA_MUSIC, apiName: "generation", maxPromptChars: MUREKA_PROMPT_MAX }),
   apiRefOf({ id: "wand/mureka-music/easy-generation", family: MUREKA_MUSIC, apiName: "easy-generation" }),
-  apiRefOf({ id: "wand/mureka-music/instrumental-generation", family: MUREKA_MUSIC, apiName: "instrumental-generation" }),
+  apiRefOf({ id: "wand/mureka-music/instrumental-generation", family: MUREKA_MUSIC, apiName: "instrumental-generation", maxPromptChars: MUREKA_PROMPT_MAX }),
 ];
 
 /** 按接口 ID 找接口 */
@@ -2459,7 +2466,7 @@ export function checkBody(api: ApiRef, body: Obj): string | undefined {
       return t("gen.check.flagRequired", { flag: p.flag, api: api.id });
     }
   }
-  const max = api.family.maxPromptChars;
+  const max = api.maxPromptChars;
   for (const key of ["prompt", "text"]) {
     const value = body[key];
     if (max && typeof value === "string" && [...value].length > max) {

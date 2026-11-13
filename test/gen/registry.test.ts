@@ -139,10 +139,9 @@ describe("注册表完整性", () => {
 
   it("模型白名单（官方接口的 model 取值列表）", () => {
     assert.deepEqual(ep("wand/vidu/text-to-video").models, ["vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q2"]);
-    assert.deepEqual(ep("wand/vidu/reference-to-video").models, ["vidu-video-q4-preview", "vidu-video-q3-turbo", "vidu-video-q3", "vidu-video-q2", "vidu-video-q2-pro", "vidu-video-q2-turbo"]);
-    // TokenPlan 表格最终版（9-23）：q3 / q2 补图生与首尾帧，q2-turbo 补多图参考
-    assert.deepEqual(ep("wand/vidu/image-to-video").models, ["vidu-video-q4-preview", "vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q3", "vidu-video-q2", "vidu-video-q2-pro", "vidu-video-q2-turbo"]);
-    assert.deepEqual(ep("wand/vidu/start-end-to-video").models, ["vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q3", "vidu-video-q2", "vidu-video-q2-pro", "vidu-video-q2-turbo"]);
+    assert.deepEqual(ep("wand/vidu/reference-to-video").models, ["vidu-video-q4-preview", "vidu-video-q3-turbo", "vidu-video-q3", "vidu-video-q2-pro", "vidu-video-q2"]);
+    assert.deepEqual(ep("wand/vidu/image-to-video").models, ["vidu-video-q4-preview", "vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q2-pro", "vidu-video-q2-turbo"]);
+    assert.deepEqual(ep("wand/vidu/start-end-to-video").models, ["vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q2-pro", "vidu-video-q2-turbo"]);
     assert.ok(!ep("wand/vidu/text-to-video").models.includes("vidu-video-q4-preview"), "q4-preview 只支持图生 / 参考生");
     assert.ok(!apiSupportsModel(ep("wand/vidu/text-to-video"), "vidu-video-q3"));
     assert.deepEqual(ep("wand/si-image/generation").models, ["seedream-image-v5.0-pro", "seedream-image-v5.0-lite", "seedream-image-v5.0-flash"]);
@@ -198,6 +197,13 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
   it("适用模型：模型不支持的字段本地报错", () => {
     bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", tools: { type: "web_search" } }, /--tools is only supported by seedream-image-v5.0-lite/);
     ok("wand/si-image/generation", { model: "seedream-image-v5.0-lite", prompt: "p", tools: { type: "web_search" } });
+    // transparent 约束：互斥拆图 / 恰好 1 张输入图 / 输出须 png
+    bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", background: "transparent", layer_decomposition: true, images: ["https://x/a.png"] }, /mutually exclusive/);
+    bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", background: "transparent" }, /exactly 1 input image/);
+    bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", background: "transparent", images: ["https://x/a.png", "https://x/b.png"] }, /exactly 1 input image/);
+    bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", background: "transparent", images: ["https://x/a.png"], output_format: "jpeg" }, /must be png/);
+    ok("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", background: "transparent", images: ["https://x/a.png"] });
+    ok("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", background: "transparent", images: ["https://x/a.png"], output_format: "png" });
     bad("wand/kling-image/generation", { model: "kling-image-v3", prompt: "p", image_list: ["a"] }, /--image-list is only supported/);
     bad("wand/kling-image/generation", { model: "kling-image-o1", prompt: "p", image: "a" }, /--image is only supported by kling-image-v3/);
     bad("wand/kling-image/generation", { model: "kling-image-o1", prompt: "p", negative_prompt: "x" }, /--negative-prompt is only supported/);
@@ -318,7 +324,8 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
   });
 
   it("与官方文档对齐的模型限定：Seedream flash / Kling 生图 auto·4k / O1 时长 / HY-3D 3.1 LowPoly / Kling 动作控制 audio", () => {
-    ok("wand/si-image/generation", { model: "seedream-image-v5.0-flash", prompt: "p", layer_decomposition: true, background: "transparent" });
+    ok("wand/si-image/generation", { model: "seedream-image-v5.0-flash", prompt: "p", layer_decomposition: true });
+    ok("wand/si-image/generation", { model: "seedream-image-v5.0-flash", prompt: "p", background: "transparent", images: ["https://x/a.png"] });
     const K = "wand/kling-image/generation";
     ok(K, { model: "kling-image-o1", prompt: "p", image_list: [{ image: "https://x/a.png" }], aspect_ratio: "auto" });
     bad(K, { model: "kling-image-o1", prompt: "p", aspect_ratio: "auto" }, /aspect_ratio=auto/);
@@ -365,6 +372,10 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(I, { ...m, prompt: "lo-fi, warm piano", n: 1 });
     bad(I, { ...m, n: 1 }, /--prompt is required/);
     bad(I, { ...m, prompt: "p".repeat(1025) }, /1024/);
+    // 接口级 maxPromptChars 覆盖族级 2000（checkBody 取接口值；Web 前端「最多 N 字」提示同源）
+    assert.equal(ep(G).maxPromptChars, 1024, G);
+    assert.equal(ep(E).maxPromptChars, 2000, E);
+    assert.equal(ep(I).maxPromptChars, 1024, I);
   });
 
   it("Kling：omni 无首帧需 settings.aspect_ratio；o1 无参考图仅 5/10 秒；motion 须有 image 与 video 块", () => {
