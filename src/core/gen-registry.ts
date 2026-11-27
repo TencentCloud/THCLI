@@ -140,6 +140,8 @@ export interface FamilySpec {
   requestNote?: ParamText;
   /** 模型厂商：按其错误格式与错误码表解析失败原因（《厂商错误码说明》）；平台自研模型不填 */
   vendor?: VendorId;
+  /** 请求体最终合并后（含 --param/--body）、校验前的规整：把输入别名归一到上游字段名（如白模的 image_url → url） */
+  normalizeBody?(body: Obj): void;
   /** 请求体最终合并后（含 --param/--body）的族级校验；返回错误文案 */
   validateBody?(body: Obj): string | undefined;
   /** 从提交响应里取任务 ID（同步族不用） */
@@ -154,6 +156,7 @@ interface ApiSpec {
   /** 官方支持该接口的模型白名单（缺省 = 族内全部模型） */
   models?: string[];
   params: ParamSpec[];
+  normalizeBody?(body: Obj): void;
   validateBody?(body: Obj): string | undefined;
 }
 
@@ -454,27 +457,28 @@ const HY_IMAGE_V35: FamilySpec = {
   },
 };
 
-const SEEDREAM_PRO_FLASH = ["seedream-image-v5.0-pro", "seedream-image-v5.0-flash"];
+const SEEDREAM_V55_PRO_FLASH = ["seedream-image-v5.5", "seedream-image-v5.0-pro", "seedream-image-v5.0-flash"];
 const SEEDREAM_LITE = ["seedream-image-v5.0-lite"];
+const SEEDREAM_V55 = ["seedream-image-v5.5"];
 
 const SEEDREAM: FamilySpec = {
   id: "seedream",
   maxPromptChars: 600,
   kind: "image",
-  models: ["seedream-image-v5.0-pro", "seedream-image-v5.0-lite", "seedream-image-v5.0-flash"],
+  models: ["seedream-image-v5.5", "seedream-image-v5.0-pro", "seedream-image-v5.0-lite", "seedream-image-v5.0-flash"],
   sync: true,
   sizeLimit: 30_000_000,
   formats: ["jpeg", "png", "webp", "bmp", "tiff", "gif", "heic", "heif"],
   params: [
     PROMPT(T("文本提示词（≤600 字符，中文建议 ≤300 字）", "Prompt (<=600 chars)")),
-    A("images", T("参考图（pro/flash ≤10 张、lite ≤14 张；URL 或本地文件）", "Reference images (pro/flash <=10, lite <=14; URL or local file)"), { media: IMG("dataUrl") }),
-    S("size", T("尺寸档位或宽x高（pro/flash：1K/1.5K/2K；lite：2K/3K/4K）", "Size tier or WxH (pro/flash: 1K/1.5K/2K; lite: 2K/3K/4K)")),
-    B("layer_decomposition", T("图层拆分（pro / flash）", "Layer decomposition (pro / flash)"), { models: SEEDREAM_PRO_FLASH }),
+    A("images", T("参考图（v5.5 / pro / flash ≤10 张、lite ≤14 张；URL 或本地文件）", "Reference images (v5.5 / pro / flash <=10, lite <=14; URL or local file)"), { media: IMG("dataUrl") }),
+    S("size", T("尺寸档位或宽x高（v5.5 / pro / flash：1K/1.5K/2K；lite：2K/3K/4K）", "Size tier or WxH (v5.5 / pro / flash: 1K/1.5K/2K; lite: 2K/3K/4K)")),
+    B("layer_decomposition", T("图层拆分（v5.5 / pro / flash）", "Layer decomposition (v5.5 / pro / flash)"), { models: SEEDREAM_V55_PRO_FLASH }),
     O("optimize_prompt_options", T("提示词优化配置", "Prompt optimization options"), [
-      F("mode", "string", T("优化模式（lite / flash 不支持 fast）", "Mode (fast is not supported by lite / flash)"), { choices: ["standard", "fast"] }),
+      F("mode", "string", T("优化模式（fast 不支持 v5.5 / lite / flash）", "Mode (fast is not supported by v5.5 / lite / flash)"), { choices: ["standard", "fast"] }),
     ]),
     S("output_format", T("输出格式", "Output format"), { choices: ["png", "jpeg"] }),
-    S("background", T("透明底（图生图编辑：输入须为 1 张含透明像素的 PNG，输出须 png，与图层拆分互斥；不含透明像素的素材请去底后重传）", "Transparent background (image-editing: input must be 1 PNG containing transparent pixels, output png, mutually exclusive with layer decomposition)"), { choices: ["transparent", "opaque"], models: SEEDREAM_PRO_FLASH }),
+    S("background", T("透明底（图生图编辑：输入须为 1 张含透明像素的 PNG，输出须 png，与图层拆分互斥；auto 仅 v5.5，由模型按提示词与 output_format 自动判断）", "Transparent background (image-editing: input must be 1 PNG containing transparent pixels, output png, mutually exclusive with layer decomposition; auto: v5.5 only, model decides from prompt and output_format)"), { choices: ["transparent", "opaque", "auto"], models: SEEDREAM_V55_PRO_FLASH }),
     S("response_format", T("返回方式", "Response format"), { choices: ["url", "b64_json"] }),
     S("sequential_image_generation", T("组图模式", "Series mode"), { choices: ["auto", "disabled"], models: SEEDREAM_LITE }),
     O("sequential_image_generation_options", T("组图配置（仅 sequential_image_generation=auto 时生效）", "Series options (only when sequential_image_generation=auto)"), [
@@ -485,9 +489,17 @@ const SEEDREAM: FamilySpec = {
   ],
   doc: "https://cloud.tencent.com/document/product/1823/136609",
   validateBody: (body) => {
+    const model = str(body["model"]) ?? "";
+    const n = Array.isArray(body["images"]) ? body["images"].length : 0;
+    const maxImages = model === SEEDREAM_LITE[0] ? 14 : 10;
+    if (n > maxImages) return t("gen.rule.seedream.tooManyImages", { max: String(maxImages) });
+    const mode = str((body["optimize_prompt_options"] as Obj | undefined)?.["mode"]);
+    if (mode === "fast" && (SEEDREAM_V55.includes(model) || SEEDREAM_LITE.includes(model) || model === "seedream-image-v5.0-flash")) {
+      return t("gen.rule.seedream.fastUnsupported");
+    }
+    if (body["background"] === "auto" && !SEEDREAM_V55.includes(model)) return t("gen.rule.seedream.autoV55");
     if (body["background"] === "transparent") {
       if (body["layer_decomposition"] === true) return t("gen.rule.seedream.transparentLayer");
-      const n = Array.isArray(body["images"]) ? body["images"].length : 0;
       if (n !== 1) return t("gen.rule.seedream.transparentImages", { n: String(n) });
       if (body["output_format"] === "jpeg") return t("gen.rule.seedream.transparentJpeg");
     }
@@ -584,6 +596,7 @@ const KLING_IMAGE: FamilySpec = {
     }),
     J("series_amount", T("组图数量：2~9 或 auto（默认 4；仅 result_type=series 生效）", "Series amount: 2~9 or auto (default 4; only for result_type=series)"), {
       models: ["kling-image-v3-omni"],
+      choices: ["2", "3", "4", "5", "6", "7", "8", "9", "auto"],
     }),
   ],
   doc: "https://cloud.tencent.com/document/product/1823/138803",
@@ -681,6 +694,99 @@ const HIDREAM_IMAGE: FamilySpec = {
   parse: (resp) => syncResult(urlsOf(resp["data"]), resp),
 };
 
+const MINIMAX_IMAGE_PARAMS: ParamSpec[] = [
+  PROMPT(T("图片描述 / 编辑意图（≤32000 字符，空白会被上游拒绝；关闭 Prompt 增强时只读取约前 4096 token）", "Image description / edit intent (<=32000 chars; blank is rejected upstream; only ~first 4096 tokens are read when prompt enhancement is off)")),
+  N("n", T("生成数量（1~10，默认 1）", "Count (1-10, default 1)")),
+  S("size", T("尺寸（宽x高：面积 655360~20000000 像素、宽高比 1:3~3:1；或 auto；为宽x高时不能再传 aspect_ratio / area）", "Size (WxH: area 655360~20000000 px, ratio 1:3~3:1; or auto; aspect_ratio / area cannot be set with an explicit WxH)")),
+  S("aspect_ratio", T("宽高比 X:Y（X / Y 为 1~300 的整数，比值 1:3~3:1；仅 size 缺省或 auto 时可传，默认 auto）", "Aspect ratio X:Y (X / Y integers 1~300, ratio 1:3~3:1; only when size is absent or auto; default auto)")),
+  S("area", T("面积档位（默认 4K；仅 size 缺省或 auto 时可传，宽高由服务端按宽高比计算）", "Area tier (default 4K; only when size is absent or auto; dimensions computed from the aspect ratio)"), { choices: ["1K", "2K", "4K"] }),
+  S("output_format", T("输出格式（默认 jpeg）", "Output format (default jpeg)"), { choices: ["jpeg", "png", "webp"] }),
+  S("response_format", T("返回方式（默认 url）", "Response format (default url)"), { choices: ["url", "b64_json"] }),
+  N("output_compression", T("压缩质量（0~100，默认 95，仅 jpeg / webp 有效）", "Compression quality (0-100, default 95; jpeg / webp only)")),
+  B("aigc_watermark", T("AIGC 可见水印（默认不加水印）", "AIGC visible watermark (off by default)")),
+  B("disable_prompt_enhanced", T("关闭 Prompt 增强（默认开启增强）", "Disable prompt enhancement (enhancement on by default)")),
+];
+
+const MINIMAX_IMAGE: FamilySpec = {
+  id: "minimax-image",
+  vendor: "minimax",
+  maxPromptChars: 32000,
+  kind: "image",
+  models: ["minimax-image-h3", "minimax-image-h3-highspeed"],
+  sync: true,
+  apis: {
+    generation: { params: MINIMAX_IMAGE_PARAMS },
+    edits: {
+      params: [
+        A("images", T("参考图 1~16 张（元素为 {\"image_url\"|\"url\"}，公网 URL 或本地文件自动转 data URL；多图场景模型综合所有参考图编辑）", "Reference images, 1-16 (each {\"image_url\"|\"url\"}; public URL or local file auto-inlined as a data URL; multiple images are combined for editing)"), {
+          media: IMG("dataUrl", ["image_url", "url"]),
+          fields: [
+            F("image_url", "string", T("图片地址（与 url 二选一）", "Image address (either this or url)")),
+            F("url", "string", T("图片地址（与 image_url 二选一）", "Image address (either this or image_url)")),
+          ],
+        }),
+        ...MINIMAX_IMAGE_PARAMS,
+      ],
+      validateBody: (body) => {
+        const images = body["images"];
+        if (Array.isArray(images)) {
+          if (images.length < 1 || images.length > 16) return t("gen.rule.minimaxImage.imageCount", { count: String(images.length) });
+          if (images.some((x) => {
+            const o = x && typeof x === "object" && !Array.isArray(x) ? (x as Obj) : undefined;
+            return !o || !(str(o["image_url"]) || str(o["url"]));
+          })) {
+            return t("gen.rule.minimaxImage.imageShape");
+          }
+        }
+        return undefined;
+      },
+    },
+  },
+  doc: "https://cloud.tencent.com/document/product/1823/140911",
+  validateBody: (body) => {
+    const n = Number(body["n"]);
+    if (body["n"] !== undefined && (!Number.isInteger(n) || n < 1 || n > 10)) return t("gen.rule.minimaxImage.badN", { n: JSON.stringify(body["n"]) });
+    const oc = Number(body["output_compression"]);
+    if (body["output_compression"] !== undefined && (!Number.isInteger(oc) || oc < 0 || oc > 100)) {
+      return t("gen.rule.minimaxImage.badCompression", { n: JSON.stringify(body["output_compression"]) });
+    }
+    const size = str(body["size"]);
+    if (size && size !== "auto") {
+      if (has(body, "aspect_ratio") || has(body, "area")) return t("gen.rule.minimaxImage.sizeExclusive");
+      const m = /^(\d+)x(\d+)$/.exec(size);
+      const w = m ? Number(m[1]) : 0;
+      const h = m ? Number(m[2]) : 0;
+      if (!m || w * h < 655_360 || w * h > 20_000_000 || Math.max(w, h) / Math.min(w, h) > 3) {
+        return t("gen.rule.minimaxImage.badSize", { size });
+      }
+    }
+    const ar = str(body["aspect_ratio"]);
+    if (ar) {
+      const m = /^(\d+):(\d+)$/.exec(ar);
+      const x = m ? Number(m[1]) : 0;
+      const y = m ? Number(m[2]) : 0;
+      if (!m || x < 1 || x > 300 || y < 1 || y > 300 || Math.max(x, y) / Math.min(x, y) > 3) {
+        return t("gen.rule.minimaxImage.badRatio", { ratio: ar });
+      }
+    }
+    return undefined;
+  },
+  parse: (resp) => {
+    const data = resp["data"];
+    const urls = urlsOf(data);
+    if (urls.length || !Array.isArray(data)) return syncResult(urls, resp);
+    const fmt = str(resp["output_format"]) ?? "jpeg";
+    const mime = fmt === "jpg" ? "image/jpeg" : `image/${fmt}`;
+    return syncResult(
+      (data as Obj[]).map((item) => {
+        const b64 = str(item["b64_json"]);
+        return b64 ? `data:${mime};base64,${b64}` : "";
+      }).filter(Boolean),
+      resp,
+    );
+  },
+};
+
 // ---------------------------------------------------------------- 视频
 
 const HY_VIDEO: FamilySpec = {
@@ -735,6 +841,7 @@ const KLING_OPTIONS = O("options", T("通用配置", "Options"), [
 
 // ---- Kling 生视频（以《Kling 生视频调用指南》为准，文档 1823/135742） ----
 const KV4 = "kling-video-v4";
+const KV4_FLASH = "kling-video-v4-flash";
 const KV3 = "kling-video-v3";
 const KV3_TURBO = "kling-video-v3-turbo";
 const KV26 = "kling-video-v2.6";
@@ -743,16 +850,18 @@ const KV3_OMNI = "kling-video-v3-omni";
 const KO1 = "kling-video-o1";
 const KMC30 = "kling-video-motion-control-v3.0";
 
-const KLING_SET_RESOLUTION = F("resolution", "string", T("清晰度（4k 仅 V3 / V3-Omni；默认 v4 1080p，其余 720p）", "Resolution (4k: V3 / V3-Omni only; default 1080p for v4, 720p otherwise)"), { choices: ["720p", "1080p", "4k"] });
-const KLING_SET_RATIO = F("aspect_ratio", "string", T("画面宽高比（21:9 仅 v4；默认 16:9）", "Aspect ratio (21:9: v4 only; default 16:9)"), { choices: ["16:9", "9:16", "1:1", "21:9"] });
-const KLING_SET_RATIO_OMNI = F("aspect_ratio", "string", T("画面宽高比（21:9 / adaptive 仅 v4，v4 默认 adaptive；V3-Omni / O1 默认 16:9，无首帧时必填）", "Aspect ratio (21:9 / adaptive: v4 only, v4 defaults to adaptive; V3-Omni / O1 default 16:9, required without a first frame)"), { choices: ["16:9", "9:16", "1:1", "21:9", "adaptive"] });
-const KLING_SET_DURATION = F("duration", "integer", T("时长秒（v4 3~30；V3 / V3-Turbo / V3-Omni 3~15；O1 3~10；V2.6 / V2.5-Turbo 5 或 10；默认 5）", "Duration sec (v4 3~30; V3 / V3-Turbo / V3-Omni 3~15; O1 3~10; V2.6 / V2.5-Turbo 5 or 10; default 5)"));
+const KLING_SET_RESOLUTION = F("resolution", "string", T("清晰度（v4 / V3 / V3-Omni：720p / 1080p / 4k；v4-flash 仅 720p；其余 720p / 1080p。默认 v4 1080p，其余 720p）", "Resolution (v4 / V3 / V3-Omni: 720p / 1080p / 4k; v4-flash: 720p only; others 720p / 1080p. Default 1080p for v4, 720p otherwise)"), { choices: ["720p", "1080p", "4k"] });
+const KLING_SET_DYNAMIC_RANGE = F("dynamic_range", "string", T("动态范围（仅 v4：sdr 默认；hdr 需 resolution 显式为 1080p 或 4k，其余清晰度或默认值传 hdr 返回 400）", "Dynamic range (v4 only: sdr default; hdr requires resolution explicitly 1080p or 4k, other values or default with hdr returns 400)"), { models: [KV4], choices: ["sdr", "hdr"] });
+const KLING_SET_RATIO = F("aspect_ratio", "string", T("画面宽高比（21:9 仅 v4 / v4-flash；默认 16:9）", "Aspect ratio (21:9: v4 / v4-flash only; default 16:9)"), { choices: ["16:9", "9:16", "1:1", "21:9"] });
+const KLING_SET_RATIO_OMNI = F("aspect_ratio", "string", T("画面宽高比（21:9 / adaptive 仅 v4 / v4-flash，默认 adaptive；V3-Omni / O1 默认 16:9，无首帧时必填）", "Aspect ratio (21:9 / adaptive: v4 / v4-flash only, defaults to adaptive; V3-Omni / O1 default 16:9, required without a first frame)"), { choices: ["16:9", "9:16", "1:1", "21:9", "adaptive"] });
+const KLING_SET_DURATION = F("duration", "integer", T("时长秒（v4 3~30；v4-flash 3~20；V3 / V3-Turbo / V3-Omni 3~15；O1 3~10；V2.6 / V2.5-Turbo 5 或 10；v4 系默认 10，其余 5）", "Duration sec (v4 3~30; v4-flash 3~20; V3 / V3-Turbo / V3-Omni 3~15; O1 3~10; V2.6 / V2.5-Turbo 5 or 10; v4 family defaults to 10, others 5)"));
 const KLING_SET_MULTI_SHOT = (models: string[]) => F("multi_shot", "boolean", T("多镜头（默认 true）", "Multi-shot (default true)"), { models });
 const KLING_SET_AUDIO = (choices: string[], desc: ParamText, models?: string[]) => F("audio", "string", desc, { choices, models });
 
 /** 时长取值：区间（含端点，整数）或离散枚举 */
 const KLING_DURATION: Record<string, { min: number; max: number } | number[]> = {
   [KV4]: { min: 3, max: 30 },
+  [KV4_FLASH]: { min: 3, max: 20 },
   [KV3]: { min: 3, max: 15 },
   [KV3_TURBO]: { min: 3, max: 15 },
   [KV3_OMNI]: { min: 3, max: 15 },
@@ -765,12 +874,15 @@ const KLING_DURATION: Record<string, { min: number; max: number } | number[]> = 
 const KLING_BLOCK_NEEDS: Record<string, string[]> = {
   prompt: ["text"],
   first_frame: ["url"],
+  middle_frame: ["url"],
   last_frame: ["url"],
   refer_image: ["url"],
   feature_video: ["url"],
   base_video: ["url"],
   image: ["url"],
   video: ["url"],
+  style_refer_image: ["url"],
+  subject_refer_image: ["url"],
   element: ["element_id"],
   voice: ["voice_id", "id"],
 };
@@ -788,7 +900,7 @@ const settingsOf = (body: Obj): Obj => {
  */
 function klingPromptError(model: string, text: string, key: string, long: string[]): string | undefined {
   const chars = [...text];
-  if (model === KV4) {
+  if (model === KV4 || model === KV4_FLASH) {
     const en = chars.filter((c) => c.codePointAt(0)! < 128).length;
     const other = chars.length - en;
     return en / 26000 + other / 11000 > 1 ? t("gen.rule.kling.v4PromptTooLong", { key, en, other }) : undefined;
@@ -823,11 +935,13 @@ function klingBlocksError(model: string, blocks: Obj[], allowed: string[], long:
   return undefined;
 }
 
-/** settings 通用：4k / 21:9 / adaptive 的模型限定、时长取值 */
+/** settings 通用：4k / 1080p / 21:9 / adaptive 的模型限定、时长取值 */
 function klingSettingsError(model: string, s: Obj): string | undefined {
-  if (s["resolution"] === "4k" && model !== KV3 && model !== KV3_OMNI) return t("gen.rule.kling.res4k", { model });
+  if (s["resolution"] === "4k" && model !== KV4 && model !== KV3 && model !== KV3_OMNI) return t("gen.rule.kling.res4k", { model });
+  if (s["resolution"] === "1080p" && model === KV4_FLASH) return t("gen.rule.kling.flash720p");
+  if (s["dynamic_range"] === "hdr" && s["resolution"] !== "1080p" && s["resolution"] !== "4k") return t("gen.rule.kling.hdrNeedsHd");
   const ratio = s["aspect_ratio"];
-  if ((ratio === "21:9" || ratio === "adaptive") && model !== KV4) return t("gen.rule.kling.ratioV4Only", { ratio, model });
+  if ((ratio === "21:9" || ratio === "adaptive") && model !== KV4 && model !== KV4_FLASH) return t("gen.rule.kling.ratioV4Only", { ratio, model });
   const spec = KLING_DURATION[model];
   if (spec && s["duration"] !== undefined) {
     const d = Number(s["duration"]);
@@ -852,7 +966,7 @@ const KLING_VIDEO: FamilySpec = {
   // 族级上限取最大者（v4 纯英文 26000）；按模型的精确上限（v4 中英加权 / V3 3072 / 其余 2500）在 validateBody 里校验
   maxPromptChars: 26000,
   kind: "video",
-  models: [KV4, KV3, KV3_TURBO, KV26, KV25_TURBO],
+  models: [KV4, KV4_FLASH, KV3, KV3_TURBO, KV26, KV25_TURBO],
   sync: false,
   sizeLimit: 50_000_000,
   formats: ["jpeg", "png"],
@@ -860,13 +974,14 @@ const KLING_VIDEO: FamilySpec = {
   apis: {
     "text-to-video": {
       params: [
-        PROMPT(T("提示词（v4：纯英文 ≤26000 / 纯非英文 ≤11000，混合按 英文÷26000+非英文÷11000≤1；V3 ≤3072 且支持多镜头语法；V3-Turbo / V2.6 / V2.5-Turbo ≤2500）", "Prompt (v4: English <=26000 / non-English <=11000, mixed: en/26000+other/11000<=1; V3 <=3072 with multi-shot syntax; V3-Turbo / V2.6 / V2.5-Turbo <=2500)")),
-        O("settings", T("输出配置（v4 / V3-Turbo / V2.5-Turbo 仅 resolution / aspect_ratio / duration）", "Output settings (v4 / V3-Turbo / V2.5-Turbo: resolution / aspect_ratio / duration only)"), [
+        PROMPT(T("提示词（v4 系：纯英文 ≤26000 / 纯非英文 ≤11000，混合按 英文÷26000+非英文÷11000≤1；V3 ≤3072 且支持多镜头语法；V3-Turbo / V2.6 / V2.5-Turbo ≤2500）", "Prompt (v4 family: English <=26000 / non-English <=11000, mixed: en/26000+other/11000<=1; V3 <=3072 with multi-shot syntax; V3-Turbo / V2.6 / V2.5-Turbo <=2500)")),
+        O("settings", T("输出配置（v4 系 / V3-Turbo / V2.5-Turbo 仅 resolution / aspect_ratio / duration）", "Output settings (v4 family / V3-Turbo / V2.5-Turbo: resolution / aspect_ratio / duration only)"), [
           KLING_SET_RESOLUTION,
           KLING_SET_RATIO,
           KLING_SET_DURATION,
           KLING_SET_MULTI_SHOT([KV3]),
           KLING_SET_AUDIO(["native", "off"], T("音频（native 原生音频 / off 默认；V2.6 native 仅 1080p）", "Audio (native / off by default; V2.6 native requires 1080p)"), [KV3, KV26]),
+          KLING_SET_DYNAMIC_RANGE,
         ]),
         KLING_OPTIONS,
       ],
@@ -885,10 +1000,10 @@ const KLING_VIDEO: FamilySpec = {
     },
     "image-to-video": {
       params: [
-        A("contents", T("参考素材集合（须含 prompt 与 first_frame；尾帧可选；element 仅 V3 ≤3 个；voice 仅 V3 / V2.6 ≤2 个；图片 url 可为本地文件，v4 单张 ≤30MB）", "Reference blocks (prompt and first_frame required; last_frame optional; element: V3 only, <=3; voice: V3 / V2.6 only, <=2; image url may be a local file, v4 <=30MB each)"), {
+        A("contents", T("参考素材集合（须含 prompt 与 first_frame；v4 支持 middle_frame，尾帧可选（V3-Turbo 除外）；v4-flash 仅 prompt / first_frame；element 仅 V3 ≤3 个；voice 仅 V3 / V2.6 ≤2 个；图片 url 可为本地文件，v4 单张 ≤30MB）", "Reference blocks (prompt and first_frame required; v4 supports middle_frame, last_frame optional (not V3-Turbo); v4-flash: prompt / first_frame only; element: V3 only, <=3; voice: V3 / V2.6 only, <=2; image url may be a local file, v4 <=30MB each)"), {
           required: true,
           media: IMG("dataUrl", ["url"]),
-          fields: KLING_CONTENT_FIELDS(["prompt", "first_frame", "last_frame", "element", "voice"], [F("voice_id", "string", T("音色 ID（type=voice，需同时给 id）", "Voice ID (type=voice; id required too)"))]),
+          fields: KLING_CONTENT_FIELDS(["prompt", "first_frame", "middle_frame", "last_frame", "element", "voice"], [F("voice_id", "string", T("音色 ID（type=voice，需同时给 id）", "Voice ID (type=voice; id required too)"))]),
         }),
         O("settings", T("输出配置（图生无 aspect_ratio，画幅跟随首帧）", "Output settings (no aspect_ratio; follows the first frame)"), [
           KLING_SET_RESOLUTION,
@@ -904,16 +1019,17 @@ const KLING_VIDEO: FamilySpec = {
         const blocks = blocksOf(body);
         const types = blocks.map((b) => String(b["type"]));
         const allowed: Record<string, string[]> = {
-          [KV4]: ["prompt", "first_frame", "last_frame"],
+          [KV4]: ["prompt", "first_frame", "middle_frame", "last_frame"],
+          [KV4_FLASH]: ["prompt", "first_frame"],
           [KV3]: ["prompt", "first_frame", "last_frame", "element", "voice"],
           [KV26]: ["prompt", "first_frame", "last_frame", "voice"],
-          [KV3_TURBO]: ["prompt", "first_frame", "last_frame"],
+          [KV3_TURBO]: ["prompt", "first_frame"],
           [KV25_TURBO]: ["prompt", "first_frame", "last_frame"],
         };
         const err = klingBlocksError(model, blocks, allowed[model] ?? []) ?? klingSettingsError(model, s);
         if (err) return err;
         if (!types.includes("prompt") || !types.includes("first_frame")) return t("gen.rule.kling.i2vNeedPromptFrame");
-        if (countOf(types, "first_frame") > 1 || countOf(types, "last_frame") > 1) return t("gen.rule.kling.oneFrameEach");
+        if (countOf(types, "first_frame") > 1 || countOf(types, "middle_frame") > 1 || countOf(types, "last_frame") > 1) return t("gen.rule.kling.oneFrameEach");
         if (countOf(types, "element") > 3) return t("gen.rule.kling.tooMany", { type: "element", max: 3 });
         if (countOf(types, "voice") > 2) return t("gen.rule.kling.tooMany", { type: "voice", max: 2 });
         if (types.includes("voice") && (s["audio"] === undefined || s["audio"] === "off")) return t("gen.rule.kling.voiceNeedsAudio");
@@ -931,8 +1047,8 @@ const KLING_VIDEO: FamilySpec = {
 };
 
 /**
- * Kling 全能视频（omni-video）：v4 / V3-Omni / O1。
- * 族 models 只放 V3-Omni / O1（模型 ID 全局唯一，v4 归 kling-video 族）；接口白名单在 APIS 里单独加 v4。
+ * Kling 全能视频（omni-video）：v4 / v4-flash / V3-Omni / O1。
+ * 族 models 只放 V3-Omni / O1（模型 ID 全局唯一，v4 系归 kling-video 族）；接口白名单在 APIS 里单独加 v4 / v4-flash。
  */
 const KLING_VIDEO_OMNI: FamilySpec = {
   id: "kling-video-omni",
@@ -945,21 +1061,22 @@ const KLING_VIDEO_OMNI: FamilySpec = {
   sizeLimit: 50_000_000,
   formats: ["jpeg", "png"],
   params: [
-    A("contents", T("多模态参考素材集合（V3-Omni / O1：图片 / 视频 url 均可为本地文件，图片 jpg/jpeg/png ≤50MB，视频 mp4/mov ≤75MB；v4：视频 URL ≤300MB / 本地 mp4/mov ≤75MB，图片 ≤30MB ≤10 张，参考视频 ≤5 段，主体 ≤7，音色 ≤3，素材合计 ≤15，可在 prompt 中以 @image_1 / @video_1 / @element_1 引用）", "Multimodal reference blocks (V3-Omni / O1: image / video url may be local files, image jpg/jpeg/png <=50MB, video mp4/mov <=75MB; v4: video URL <=300MB or local mp4/mov <=75MB, images <=30MB and <=10, videos <=5, elements <=7, voices <=3, <=15 in total; reference as @image_1 / @video_1 / @element_1)"), {
+    A("contents", T("多模态参考素材集合（V3-Omni / O1：图片 / 视频 url 均可为本地文件，图片 jpg/jpeg/png ≤50MB，视频 mp4/mov ≤75MB；v4 / v4-flash：视频 URL ≤300MB / 本地 mp4/mov ≤75MB，图片 ≤30MB ≤10 张，参考视频 ≤5 段，主体 ≤7，音色 ≤3（v4-flash 不支持 middle_frame / last_frame / voice），素材合计 ≤15，可在 prompt 中以 @image_1 / @video_1 / @element_1 引用）", "Multimodal reference blocks (V3-Omni / O1: image / video url may be local files, image jpg/jpeg/png <=50MB, video mp4/mov <=75MB; v4 / v4-flash: video URL <=300MB or local mp4/mov <=75MB, images <=30MB and <=10, videos <=5, elements <=7, voices <=3 (v4-flash: no middle_frame / last_frame / voice), <=15 in total; reference as @image_1 / @video_1 / @element_1)"), {
       required: true,
       media: AUTO("dataUrl", ["url"], { formats: ["mp4", "mov"], maxBytes: 75_000_000 }),
       fields: KLING_CONTENT_FIELDS(
-        ["prompt", "first_frame", "last_frame", "refer_image", "feature_video", "base_video", "element", "voice"],
+        ["prompt", "first_frame", "middle_frame", "last_frame", "refer_image", "feature_video", "base_video", "element", "voice"],
         [F("voice_id", "string", T("音色 ID（type=voice，需同时给 id，prompt 中以 @id 引用）", "Voice ID (type=voice; id required too, referenced as @id)"))],
         T("图片 / 视频素材（V3-Omni / O1 / v4 均可为本地文件，视频 mp4/mov ≤75MB；v4 URL 视频 ≤300MB，图片本地 ≤30MB）", "Image / video material (V3-Omni / O1 / v4: local files allowed, video mp4/mov <=75MB; v4 URL video <=300MB, local images <=30MB)"),
       ),
     }),
-    O("settings", T("输出配置（V3-Omni / O1 无首帧时 aspect_ratio 必填，含参考视频场景；v4 仅 resolution / aspect_ratio / duration）", "Output settings (V3-Omni / O1: aspect_ratio required without a first frame, reference videos included; v4: resolution / aspect_ratio / duration only)"), [
+    O("settings", T("输出配置（V3-Omni / O1 无首帧时 aspect_ratio 必填，含参考视频场景；v4 / v4-flash 另支持 audio（native / original），不支持 multi_shot）", "Output settings (V3-Omni / O1: aspect_ratio required without a first frame, reference videos included; v4 / v4-flash also support audio (native / original), no multi_shot)"), [
       KLING_SET_RESOLUTION,
       KLING_SET_RATIO_OMNI,
       KLING_SET_DURATION,
       KLING_SET_MULTI_SHOT([KV3_OMNI]),
-      KLING_SET_AUDIO(["native", "original", "off"], T("音频（V3-Omni：native / original / off；O1：original / off；默认 off；original=保留参考视频原声）", "Audio (V3-Omni: native / original / off; O1: original / off; default off; original keeps the reference video's sound)"), [KV3_OMNI, KO1]),
+      KLING_SET_AUDIO(["native", "original", "off"], T("音频（v4 / v4-flash：native / original，默认 native；V3-Omni：native / original / off，默认 off；O1：original / off，默认 off；original=保留参考视频原声）", "Audio (v4 / v4-flash: native / original, default native; V3-Omni: native / original / off, default off; O1: original / off, default off; original keeps the reference video's sound)")),
+      KLING_SET_DYNAMIC_RANGE,
     ]),
     KLING_OPTIONS,
   ],
@@ -973,25 +1090,26 @@ const KLING_VIDEO_OMNI: FamilySpec = {
     const s = settingsOf(body);
     const blocks = blocksOf(body);
     const types = blocks.map((b) => String(b["type"]));
-    const all = ["prompt", "first_frame", "last_frame", "refer_image", "feature_video", "base_video", "element", "voice"];
-    if (model === KV4 && types.includes("base_video")) return t("gen.rule.omni.v4NoBaseVideo");
+    const all = ["prompt", "first_frame", "middle_frame", "last_frame", "refer_image", "feature_video", "base_video", "element", "voice"];
     const err = klingBlocksError(model, blocks, all, [KV3_OMNI]) ?? klingSettingsError(model, s);
     if (err) return err;
-    if (countOf(types, "first_frame") > 1 || countOf(types, "last_frame") > 1) return t("gen.rule.kling.oneFrameEach");
+    if (countOf(types, "first_frame") > 1 || countOf(types, "middle_frame") > 1 || countOf(types, "last_frame") > 1) return t("gen.rule.kling.oneFrameEach");
     if (types.includes("last_frame") && !types.includes("first_frame")) return t("gen.rule.kling.lastNeedsFirst");
-    const images = countOf(types, "first_frame", "last_frame", "refer_image");
+    const images = countOf(types, "first_frame", "middle_frame", "last_frame", "refer_image");
     const videos = countOf(types, "feature_video", "base_video");
     const elements = countOf(types, "element");
     const voices = countOf(types, "voice");
 
-    if (model === KV4) {
-      // v4：不支持 base_video（已在类型白名单拦）与 settings.audio；数量上限。
-      // 视频素材：URL 或本地文件（mp4/mov ≤75MB，走 AUTO 规则编码为 data URL）；URL 大小由服务端校验
-      if (has(s, "audio")) return t("gen.rule.omni.v4NoAudio");
-      // v4 图片单张 ≤30MB（调用指南；族级 sizeLimit 50MB 不适用）：本地文件已被编码为 data URL，
+    if (model === KV4 || model === KV4_FLASH) {
+      // v4 / v4-flash：支持 base_video 视频编辑与 settings.audio（native / original，默认 native）
+      if (model === KV4_FLASH && types.some((x) => x === "middle_frame" || x === "last_frame" || x === "voice")) {
+        return t("gen.rule.omni.flashBlocks");
+      }
+      if (s["audio"] === "off") return t("gen.rule.omni.v4AudioOff");
+      // v4 系图片单张 ≤30MB（调用指南；族级 sizeLimit 50MB 不适用）：本地文件已被编码为 data URL，
       // 按 Base64 载荷长度估算原始字节（误差 ≤2B）；远程 URL 大小属内容属性，由服务端校验
       if (blocks.some((b) => {
-        if (!["first_frame", "last_frame", "refer_image"].includes(String(b["type"]))) return false;
+        if (!["first_frame", "middle_frame", "last_frame", "refer_image"].includes(String(b["type"]))) return false;
         const u = typeof b["url"] === "string" ? (b["url"] as string) : "";
         return /^data:image\//i.test(u) && Math.floor(((u.length - u.indexOf(",") - 1) * 3) / 4) > 30_000_000;
       })) return t("gen.rule.kling.v4ImageMax30m");
@@ -1084,6 +1202,167 @@ const KLING_MOTION_CONTROL: FamilySpec = {
   taskIdOf: (resp) => firstStr(resp, "data.task_id", "data.id", "task_id"),
   query: (_m, id) => ({ method: "GET", path: `/v1/wand/kling/tasks/${encodeURIComponent(id)}` }),
   parse: klingParse,
+};
+
+// ---- Kling 生图 v4 / v4-long（contents + settings 组织参数，共用 kling-image 查询） ----
+
+const KI4 = "kling-image-v4";
+const KI4_LONG = "kling-image-v4-long";
+const KI4_TYPES = ["prompt", "refer_image", "element"];
+const KI4_LONG_TYPES = ["prompt", "refer_image", "style_refer_image", "subject_refer_image"];
+const KI4_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "auto"];
+
+/** 提示词配额：英文 ÷ enMax + 非英文 ÷ otherMax ≤ 1（纯英文 / 纯非英文自然落在各自上限内） */
+function klingImagePromptError(text: string, enMax: number, otherMax: number, key: string, model: string): string | undefined {
+  const chars = [...text];
+  const en = chars.filter((c) => c.codePointAt(0)! < 128).length;
+  const other = chars.length - en;
+  return en / enMax + other / otherMax > 1
+    ? t("gen.rule.klingImageV4.promptQuota", { key, model, en, other, enMax, otherMax })
+    : undefined;
+}
+
+/** contents 通用校验：非空、类型白名单、必带字段、id 唯一、text 仅 prompt、prompt 非空 */
+function klingImageContentsError(model: string, blocks: Obj[], allowed: string[]): string | undefined {
+  if (!blocks.length) return t("gen.rule.klingImageV4.contentsEmpty");
+  const ids = new Set<string>();
+  let prompts = 0;
+  for (const b of blocks) {
+    const type = String(b["type"] ?? "");
+    if (!allowed.includes(type)) return t("gen.rule.kling.typeUnsupported", { model, type: type || "?", types: allowed.join(" / ") });
+    for (const field of KLING_BLOCK_NEEDS[type] ?? []) {
+      if (!has(b, field)) return t("gen.rule.kling.blockField", { type, field });
+    }
+    // text 只能放 type=prompt 独立块（与视频族同一上游行为）
+    if (type !== "prompt" && typeof b["text"] === "string" && b["text"].trim()) {
+      return t("gen.rule.kling.textOnlyPrompt", { type });
+    }
+    if (type === "prompt") {
+      if (!(str(b["text"]) ?? "").trim()) return t("gen.rule.klingImageV4.promptEmpty");
+      prompts++;
+    }
+    const id = str(b["id"]);
+    if (id) {
+      if (ids.has(id)) return t("gen.rule.kling.dupId", { id });
+      ids.add(id);
+    }
+  }
+  if (!prompts) return t("gen.rule.klingImageV4.needPrompt");
+  return undefined;
+}
+
+/** 图片入参：等长取各素材的提示词块做长度校验 */
+function klingImagePromptBlocksError(blocks: Obj[], enMax: number, otherMax: number, model: string): string | undefined {
+  for (const b of blocks) {
+    if (b["type"] !== "prompt") continue;
+    const err = klingImagePromptError(String(b["text"] ?? ""), enMax, otherMax, "contents[].text", model);
+    if (err) return err;
+  }
+  return undefined;
+}
+
+const KLING_IMAGE_V4_OPTIONS = O("options", T("通用配置（callback_url / external_task_id 暂不支持，请勿传入）", "Options (callback_url / external_task_id are not supported yet; do not pass them)"), [
+  F("watermark_info", "object", T("水印结果开关（默认 false）", "Watermarked result switch (default false)"), { fields: [F("enabled", "boolean", T("开关", "On/off"))] }),
+]);
+
+const KLING_IMAGE_V4: FamilySpec = {
+  id: "kling-image-v4",
+  vendor: "kling",
+  kind: "image",
+  models: [KI4, KI4_LONG],
+  sync: false,
+  sizeLimit: 30_000_000,
+  formats: ["jpeg", "png"],
+  doc: "https://cloud.tencent.com/document/product/1823/138803",
+  apis: {
+    "image-generation": {
+      models: [KI4],
+      params: [
+        A("contents", T("参考素材合集（须至少含一个 type=prompt 元素；refer_image 图片与 element 主体合计 ≤10；url 支持公网 URL 或本地文件（jpg/jpeg/png ≤30MB，宽高 ≥300px，宽高比 2:5~5:2，本地文件转 Base64）；素材设 id 后可在提示词中以 @id 引用）", "Reference blocks (at least one type=prompt; refer_image + element <=10; url accepts a public URL or local file (jpg/jpeg/png <=30MB, >=300px per side, ratio 2:5~5:2, local files become Base64); set an id to reference it as @id in the prompt)"), {
+          required: true,
+          media: IMG("raw", ["url"]),
+          fields: [
+            F("type", "string", T("素材类型：prompt 提示词 / refer_image 参考图 / element 主体库主体（图片与主体合计 ≤10，提示词不占参考名额）", "Block type: prompt / refer_image / element (images + elements <=10; prompts do not count)"), { required: true, choices: KI4_TYPES }),
+            F("text", "string", T("提示词（type=prompt 时必填非空；纯英文 ≤50000 / 纯非英文 ≤21000，混合按 英文÷50000+非英文÷21000≤1）", "Prompt (required non-empty for type=prompt; English <=50000 / non-English <=21000, mixed: en/50000+other/21000<=1)"), { appliesWhen: { field: "type", values: ["prompt"] } }),
+            F("url", "string", T("参考图（type=refer_image；公网 URL 或本地文件，jpg/jpeg/png ≤30MB，宽高 ≥300px，宽高比 2:5~5:2）", "Reference image (type=refer_image; public URL or local file, jpg/jpeg/png <=30MB, >=300px per side, ratio 2:5~5:2)"), { appliesWhen: { field: "type", values: ["refer_image"] } }),
+            F("element_id", "string", T("主体库主体 ID（type=element；仅支持多图主体）", "Element ID from the subject library (type=element; multi-image subjects only)"), { appliesWhen: { field: "type", values: ["element"] } }),
+            F("id", "string", T("素材索引 ID（提示词中以 @id 引用，同一任务内唯一）", "Block index ID (referenced as @id, unique within a task)"), { appliesWhen: { field: "type", values: ["refer_image", "element"] } }),
+          ],
+        }),
+        O("settings", T("输出设置（默认 single / 2k / auto）", "Output settings (default single / 2k / auto)"), [
+          F("result_type", "string", T("结果类型：single 单图（默认）/ series 系列组图", "Result type: single (default) / series"), { choices: ["single", "series"] }),
+          F("n", "integer", T("单图模式张数 [1, 9]（默认 1；result_type=series 时无效）", "Images in single mode [1, 9] (default 1; ignored for series)"), { min: 1, max: 9 }),
+          F("series_amount", "json", T("组图张数：2~10 或 auto（默认 4；仅 result_type=series 生效）", "Series amount: 2-10 or auto (default 4; series only)"), { choices: ["2", "3", "4", "5", "6", "7", "8", "9", "10", "auto"] }),
+          F("resolution", "string", T("清晰度（默认 2k）", "Resolution (default 2k)"), { choices: ["2k", "4k", "8k"] }),
+          F("aspect_ratio", "string", T("宽高比（默认 auto）", "Aspect ratio (default auto)"), { choices: KI4_RATIOS }),
+        ]),
+        KLING_IMAGE_V4_OPTIONS,
+      ],
+      validateBody: (body) => {
+        const blocks = blocksOf(body);
+        const err = klingImageContentsError(KI4, blocks, KI4_TYPES) ?? klingImagePromptBlocksError(blocks, 50_000, 21_000, KI4);
+        if (err) return err;
+        const refs = blocks.filter((b) => b["type"] === "refer_image" || b["type"] === "element").length;
+        if (refs > 10) return t("gen.rule.klingImageV4.refsMax", { max: 10 });
+        const s = settingsOf(body);
+        const n = s["n"];
+        if (n !== undefined && (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 9)) return t("gen.rule.klingImageV4.n");
+        const amount = s["series_amount"];
+        if (amount !== undefined && amount !== "auto") {
+          if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 2 || amount > 10) return t("gen.rule.klingImageV4.seriesAmount");
+        }
+        return undefined;
+      },
+    },
+    "long-image-generation": {
+      models: [KI4_LONG],
+      params: [
+        A("contents", T("参考素材合集（非空，且须至少含一个 type=prompt 元素；不支持 element；ecommerce 用 refer_image 传 1~3 张商品图，webpage 用 style_refer_image 风格图 / subject_refer_image 主体图；url 支持公网 URL 或本地文件（jpg/jpeg/png ≤30MB，宽高 ≥300px，宽高比 2:5~5:2）；素材设 id 后可在提示词中以 @id 引用）", "Reference blocks (non-empty, at least one type=prompt; element is not supported; ecommerce takes 1-3 refer_image product images, webpage uses style_refer_image / subject_refer_image; url accepts a public URL or local file (jpg/jpeg/png <=30MB, >=300px per side, ratio 2:5~5:2); set an id to reference it as @id in the prompt)"), {
+          required: true,
+          media: IMG("raw", ["url"]),
+          fields: [
+            F("type", "string", T("素材类型：prompt 提示词 / refer_image 商品参考图（ecommerce）/ style_refer_image 风格参考图 / subject_refer_image 主体参考图（webpage）", "Block type: prompt / refer_image product image (ecommerce) / style_refer_image / subject_refer_image (webpage)"), { required: true, choices: KI4_LONG_TYPES }),
+            F("text", "string", T("提示词（type=prompt 时必填非空；纯英文 ≤166000 / 纯非英文 ≤71000，混合按 英文÷166000+非英文÷71000≤1）", "Prompt (required non-empty for type=prompt; English <=166000 / non-English <=71000, mixed: en/166000+other/71000<=1)"), { appliesWhen: { field: "type", values: ["prompt"] } }),
+            F("url", "string", T("参考图（refer_image / style_refer_image / subject_refer_image；公网 URL 或本地文件，jpg/jpeg/png ≤30MB）", "Reference image (refer_image / style_refer_image / subject_refer_image; public URL or local file, jpg/jpeg/png <=30MB)"), { appliesWhen: { field: "type", values: ["refer_image", "style_refer_image", "subject_refer_image"] } }),
+            F("id", "string", T("素材索引 ID（提示词中以 @id 引用，同一任务内唯一）", "Block index ID (referenced as @id, unique within a task)"), { appliesWhen: { field: "type", values: ["refer_image", "style_refer_image", "subject_refer_image"] } }),
+          ],
+        }),
+        O("settings", T("输出设置（skill 选电商详情页或网页设计）", "Output settings (skill selects ecommerce detail page or webpage design)"), [
+          F("skill", "string", T("场景：ecommerce 电商详情页 / webpage 网页设计", "Scene: ecommerce detail page / webpage design"), { required: true, choices: ["ecommerce", "webpage"] }),
+          F("length", "string", T("页面长度：short（约 2~5 功能页）/ medium（默认，约 6~10）/ long（约 11~18）；仅 skill=ecommerce 生效", "Page length: short (~2-5 sections) / medium (default, ~6-10) / long (~11-18); skill=ecommerce only"), { choices: ["short", "medium", "long"] }),
+          F("resolution", "string", T("清晰度（默认 1k）", "Resolution (default 1k)"), { choices: ["1k", "2k"] }),
+        ], { required: true }),
+        KLING_IMAGE_V4_OPTIONS,
+      ],
+      validateBody: (body) => {
+        const blocks = blocksOf(body);
+        const err = klingImageContentsError(KI4_LONG, blocks, KI4_LONG_TYPES) ?? klingImagePromptBlocksError(blocks, 166_000, 71_000, KI4_LONG);
+        if (err) return err;
+        const s = settingsOf(body);
+        const skill = str(s["skill"]) ?? "";
+        if (!skill) return t("gen.rule.klingImageV4.longSkillRequired");
+        if (skill !== "ecommerce" && skill !== "webpage") return t("gen.rule.klingImageV4.longSkillChoices");
+        const count = (type: string) => blocks.filter((b) => b["type"] === type).length;
+        if (skill === "ecommerce") {
+          if (count("style_refer_image") || count("subject_refer_image")) return t("gen.rule.klingImageV4.longEcommerceRefs");
+          const n = count("refer_image");
+          if (n < 1 || n > 3) return t("gen.rule.klingImageV4.longEcommerceImages", { n });
+        } else if (count("refer_image")) {
+          return t("gen.rule.klingImageV4.longWebpageRef");
+        }
+        return undefined;
+      },
+    },
+  },
+  taskIdOf: (resp) => firstStr(resp, "data.id", "id"),
+  query: (_m, id) => ({ method: "GET", path: `/v1/wand/kling-image/tasks/${encodeURIComponent(id)}` }),
+  parse: (resp) => {
+    // 查询响应 data 为数组（v3 系列是对象）：取首个任务，结果在 outputs[]
+    const data = resp["data"];
+    const item = (Array.isArray(data) ? data[0] : data ?? resp) as Obj | undefined;
+    const outputs = item?.["outputs"];
+    return result(normalizeState(item?.["status"] ?? item?.["task_status"]), urlsOf(outputs), item, urlsOf(outputs, "watermark_url"));
+  },
 };
 
 // Vidu 四个接口的字段（按官方调用指南各接口的字段表）
@@ -1220,9 +1499,9 @@ function pixverseState(status: unknown): TaskState {
 }
 
 const PIX_PROMPT = PROMPT(T("提示词（≤5000 字符）", "Prompt (<=5000 chars)"));
-const PIX_DURATION = N("duration", T("时长秒（v5.6：5/8/10；v6/c1：1~15）", "Duration sec (v5.6: 5/8/10; v6/c1: 1~15)"), { required: true });
+const PIX_DURATION = N("duration", T("时长秒（v5.6：5/8/10；v6.0/v6.0-max/c1：1~15）", "Duration sec (v5.6: 5/8/10; v6.0/v6.0-max/c1: 1~15)"), { required: true });
 const PIX_QUALITY = S("quality", T("清晰度", "Quality"), { required: true, choices: ["360p", "540p", "720p", "1080p"] });
-const PIX_RATIO = S("aspect_ratio", T("宽高比（v6/c1 额外支持 2:3/3:2/21:9）", "Aspect ratio (v6/c1 also 2:3/3:2/21:9)"));
+const PIX_RATIO = S("aspect_ratio", T("宽高比（v6.0/v6.0-max/c1 额外支持 2:3/3:2/21:9）", "Aspect ratio (v6.0/v6.0-max/c1 also 2:3/3:2/21:9)"));
 const PIX_CAMERA = S("camera_movement", T("运镜方式（如 zoom_in）", "Camera movement (e.g. zoom_in)"));
 const PIX_SEED = N("seed", T("随机种子 0~2147483647", "Random seed 0~2147483647"));
 const PIX_AUDIO = B("generate_audio_switch", T("生成音频（默认 false）", "Generate audio (default false)"));
@@ -1234,7 +1513,7 @@ const PIXVERSE: FamilySpec = {
   vendor: "pixverse",
   maxPromptChars: 5000,
   kind: "video",
-  models: ["pixverse-video-v6.0", "pixverse-video-c1", "pixverse-video-v5.6"],
+  models: ["pixverse-video-v6.0", "pixverse-video-v6.0-max", "pixverse-video-c1", "pixverse-video-v5.6"],
   sync: false,
   sizeLimit: 20_000_000,
   formats: ["jpeg", "png", "webp"],
@@ -1364,7 +1643,7 @@ const MINIMAX_V2: FamilySpec = {
   // 调用指南（2026-11 更新）：content 内 text 块 ≤7000 字符
   maxPromptChars: 7000,
   kind: "video",
-  models: ["minimax-video-h3", "minimax-video-h3-max"],
+  models: ["minimax-video-h3", "minimax-video-h3-highspeed", "minimax-video-h3-lite", "minimax-video-h3-max"],
   sync: false,
   sizeLimit: 30_000_000,
   formats: ["jpeg", "png", "webp", "heic", "heif"],
@@ -1378,9 +1657,9 @@ const MINIMAX_V2: FamilySpec = {
       ],
       fields: CONTENT_FIELDS(["text", "image_url", "video_url", "audio_url"], ["first_frame", "last_frame", "reference_image", "reference_video", "reference_audio"], ["image_url", "video_url", "audio_url"]),
     }),
-    S("resolution", T("分辨率（h3：768P/2K；h3-max：480P/768P）", "Resolution (h3: 768P/2K; h3-max: 480P/768P)"), { required: true }),
-    N("duration", T("时长秒（h3：4~15；h3-max：5~15）", "Duration sec (h3: 4~15; h3-max: 5~15)"), { required: true }),
-    S("ratio", T("宽高比（文生必填且不可 adaptive；图生跟随首帧；多模态参考默认 adaptive）", "Aspect ratio (required for text-to-video, not adaptive; image-to-video follows the frame; reference mode defaults to adaptive)"), {
+    S("resolution", T("分辨率（h3：768P/2K；h3-highspeed/h3-lite/h3-max：480P/768P，不支持 2K，超出静默降级）", "Resolution (h3: 768P/2K; h3-highspeed/h3-lite/h3-max: 480P/768P, no 2K, silently downgraded when exceeded)"), { required: true }),
+    N("duration", T("时长秒（h3/h3-highspeed/h3-lite：4~15；h3-max：5~15，不支持 4 秒，区间外静默回落 5）", "Duration sec (h3/h3-highspeed/h3-lite: 4~15; h3-max: 5~15, 4 s unsupported, out-of-range silently falls back to 5)"), { required: true }),
+    S("ratio", T("宽高比（文生必填且不可 adaptive；图生跟随首帧；多模态参考默认 adaptive；h3-lite 多模态参考不支持 adaptive，提供时按 16:9 生成）", "Aspect ratio (required for text-to-video, not adaptive; image-to-video follows the frame; reference mode defaults to adaptive; h3-lite reference mode does not support adaptive, falls back to 16:9)"), {
       choices: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"],
     }),
     B("aigc_watermark", T("AIGC 水印（默认 false）", "AIGC watermark (default false)")),
@@ -1456,6 +1735,90 @@ const WAND_VIDEO: FamilySpec = {
     // options.return_last_frame=true 时结果附尾帧图片（文档 338-339 行），放 extras 与主视频分开
     const last = str(pick(resp, "content.last_frame_url"));
     return result(normalizeState(resp["status"]), url ? [url] : [], resp, last && last !== url ? [last] : []);
+  },
+};
+
+// ---------------------------------------------------------------- WAND 白模视频（vega 预演 previs）
+
+const WAND_PREVIS_LITE = "wand-vega-previs-1.0-lite";
+const WAND_PREVIS_TEXT_MAX = 100_000;
+const PREVIS_TYPES = ["text", "image_url", "blender_url"];
+
+const WAND_PREVIS: FamilySpec = {
+  id: "vega-previs",
+  kind: "video",
+  models: ["wand-vega-previs-1.0-pro", "wand-vega-previs-1.0-flash", WAND_PREVIS_LITE],
+  sync: false,
+  sizeLimit: 20_000_000,
+  formats: ["jpeg", "png", "webp"],
+  params: [
+    A("contents", T("多模态输入（至少 1 个 type=text 元素；素材地址仅公网 URL，暂不支持 Base64 内联）", "Multimodal input (at least one type=text element; material URLs public only, no Base64 inline)"), {
+      required: true,
+      media: MEDIA("urlOnly", ["url", "image_url", "blender_url"]),
+      fields: [
+        F("type", "string", T("元素类型", "Element type"), { required: true, choices: PREVIS_TYPES }),
+        F("text", "string", T("文本描述（type=text 时必填非空；多个 text 按数组顺序拼接，合计 ≤100000 字符）", "Text description (required non-empty for type=text; multiple text elements concatenated in array order, <=100000 chars total)")),
+        F("url", "string", T("素材地址（type=image_url/blender_url 时必填；公网 URL ≤2048 字符；图片建议与成片同比例；lite 不支持 blender_url）", "Material URL (required for type=image_url/blender_url; public URL <=2048 chars; images should match the output ratio; lite does not support blender_url)")),
+        // 调用指南参数表把地址字段写成 image_url / blender_url，示例用 url：两种写法都放行
+        F("image_url", "string", T("素材地址（type=image_url 时使用，与 url 等价）", "Material URL (used when type=image_url; equivalent to url)")),
+        F("blender_url", "string", T("素材地址（type=blender_url 时使用，与 url 等价）", "Material URL (used when type=blender_url; equivalent to url)")),
+      ],
+    }),
+    O("settings", T("生成设置", "Generation settings"), [
+      F("aspect_ratio", "string", T("画面宽高比（形如 16:9 / 9:16 / 1:1；≤16 字符且不含空格或控制字符，不支持的比例按默认生成；多轮追问不继承上一轮比例）", "Aspect ratio (e.g. 16:9 / 9:16 / 1:1; <=16 chars, no spaces/control chars; unsupported ratios fall back to default; multi-turn does not inherit the previous ratio)")),
+      F("previous_task_id", "string", T("多轮追问：上一轮任务 ID（≤64 字符；须当前账号创建且已生成成功；不传为新一轮生成）", "Multi-turn: previous task ID (<=64 chars; must be created by the current account and already succeeded; omit for a new generation)")),
+    ]),
+  ],
+  doc: "https://cloud.tencent.com/document/product/1823/141292",
+  // 调用指南参数表把素材地址写成与 type 同名的字段（image_url / blender_url），示例用 url：
+  // 统一归一到 url，请求体只发 url
+  normalizeBody: (body) => {
+    const contents = body["contents"];
+    if (!Array.isArray(contents)) return;
+    for (const item of contents) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const o = item as Obj;
+      const type = str(o["type"]);
+      if (type !== "image_url" && type !== "blender_url") continue;
+      if (o["url"] === undefined && o[type] !== undefined) o["url"] = o[type];
+      delete o[type];
+    }
+  },
+  validateBody: (body) => {
+    const contents = body["contents"];
+    if (!Array.isArray(contents) || contents.length === 0) return t("gen.rule.previs.contentsRequired");
+    const texts: string[] = [];
+    for (const item of contents) {
+      const o = (item && typeof item === "object" ? item : {}) as Obj;
+      const type = str(o["type"]) ?? "";
+      if (!PREVIS_TYPES.includes(type)) return t("gen.rule.previs.badType", { type: type || "?" });
+      if (type === "text") {
+        const text = str(o["text"]) ?? "";
+        if (!text.trim()) return t("gen.rule.previs.textRequired");
+        texts.push(text);
+      } else {
+        const url = str(o["url"]) ?? "";
+        if (!url) return t("gen.rule.previs.urlRequired", { type });
+        if ([...url].length > 2048) return t("gen.rule.previs.urlTooLong");
+        if (type === "blender_url" && str(body["model"]) === WAND_PREVIS_LITE) return t("gen.rule.previs.blenderLite");
+      }
+    }
+    if (texts.length === 0) return t("gen.rule.previs.textBlockRequired");
+    const total = [...texts.join("")].length;
+    if (total > WAND_PREVIS_TEXT_MAX) return t("gen.rule.previs.textTooLong", { n: total });
+    const s = (body["settings"] && typeof body["settings"] === "object" ? body["settings"] : {}) as Obj;
+    const ratio = str(s["aspect_ratio"]) ?? "";
+    if (ratio && ([...ratio].length > 16 || /[\s\u0000-\u001f\u007f]/.test(ratio))) return t("gen.rule.previs.badAspectRatio");
+    const prev = str(s["previous_task_id"]) ?? "";
+    if ([...prev].length > 64) return t("gen.rule.previs.previousTaskIdTooLong");
+    return undefined;
+  },
+  taskIdOf: (resp) => firstStr(resp, "task_id"),
+  query: (_m, id) => ({ method: "POST", path: "/v1/wand/videos/previs/query", body: { task_id: id } }),
+  parse: (resp) => {
+    const url = str(resp["video_url"]);
+    const extras = [str(resp["blender_url"]), str(resp["brief_url"])].filter((u): u is string => Boolean(u));
+    return result(normalizeState(resp["status"]), url ? [url] : [], resp, extras);
   },
 };
 
@@ -2016,7 +2379,9 @@ export const FAMILIES: FamilySpec[] = [
   WAND_IMAGE,
   VIDU_IMAGE,
   KLING_IMAGE,
+  KLING_IMAGE_V4,
   HIDREAM_IMAGE,
+  MINIMAX_IMAGE,
   HY_VIDEO,
   KLING_VIDEO,
   KLING_VIDEO_OMNI,
@@ -2026,6 +2391,7 @@ export const FAMILIES: FamilySpec[] = [
   MINIMAX_V1,
   MINIMAX_V2,
   WAND_VIDEO,
+  WAND_PREVIS,
 
   HY_3D,
   WORLD2_PANORAMA,
@@ -2142,6 +2508,21 @@ export function paramFlagSyntax(p: ParamSpec): string {
   if (p.valueType === "boolean") return `--${p.flag} <true|false>`;
   if (p.valueType === "number") return `--${p.flag} <number>`;
   return `--${p.flag} <value>`;
+}
+
+/**
+ * 与 +gen 运行时选项同名的接口字段 flag（如 minimax 生图的 area 与 Key 地域 --area）：
+ * CLI 不挂同名 flag（commander 冲突），取值也不会读运行时选项的值，须用 --param <flag>=<值> / --body 传。
+ */
+export const RESERVED_FLAGS = new Set(["param", "body", "dry-run", "no-wait", "output", "timeout", "interval", "retry", "api-key", "alias", "area", "verbose", "model", "help"]);
+
+/** 参数的命令行写法：保留 flag 用 --param <flag>=<值> 形式 */
+export function paramCliUsage(p: ParamSpec): string {
+  if (!RESERVED_FLAGS.has(p.flag)) return paramUsage(p);
+  if (p.kind === "value" && p.choices) return `--param ${p.flag}=<${p.choices.join("|")}>`;
+  if (p.kind === "value" && p.valueType === "number") return `--param ${p.flag}=<number>`;
+  if (p.kind === "value" && p.valueType === "boolean") return `--param ${p.flag}=<true|false>`;
+  return `--param ${p.flag}=<${p.kind === "value" ? "string" : "json"}>`;
 }
 
 /** 按当前语言取双语文本 */
@@ -2323,6 +2704,8 @@ export interface ApiRef {
   requestNote?: ParamText;
   /** 提示词长度上限（缺省用族值；接口与族不同时覆盖，如 Mureka 歌词成曲 / 纯音乐 1024 vs 提示词成曲 2000） */
   maxPromptChars?: number;
+  /** 接口级规整（校验前） */
+  normalizeBody?(body: Obj): void;
   /** 接口级校验（请求体合并后） */
   validateBody?(body: Obj): string | undefined;
   /** 同步接口：提交即返回结果（不轮询）。默认跟族走，个别接口覆盖（如 ASR 同步直转） */
@@ -2339,6 +2722,7 @@ interface ApiDecl {
   models?: string[];
   params?: ParamSpec[];
   modelNote?: ParamText;
+  normalizeBody?(body: Obj): void;
   validateBody?(body: Obj): string | undefined;
   /** 覆盖族的提示词长度上限（同族各接口上限不同时用） */
   maxPromptChars?: number;
@@ -2359,6 +2743,7 @@ const apiRefOf = (d: ApiDecl): ApiRef => {
     doc: d.family.doc,
     requestNote: d.family.requestNote,
     maxPromptChars: d.maxPromptChars ?? d.family.maxPromptChars,
+    normalizeBody: d.normalizeBody ?? ep?.normalizeBody,
     validateBody: d.validateBody ?? ep?.validateBody,
     sync: d.sync ?? d.family.sync,
   };
@@ -2380,13 +2765,35 @@ export const APIS: ApiRef[] = [
       "Model differences: kling-image-v3 uses image (single) and supports negative_prompt (text-to-image only); o1 / v3-omni use image_list (up to 10); result_type=series is v3-omni only",
     ),
   }),
+  apiRefOf({
+    id: "wand/kling-image/image-generation",
+    family: KLING_IMAGE_V4,
+    apiName: "image-generation",
+    path: "/v1/wand/kling/image-generation",
+    modelNote: T(
+      "Kling-Image-v4：contents 组织 prompt / refer_image / element（图片与主体合计 ≤10），settings 控制 single / series（series_amount 2~10 或 auto）、resolution（2k/4k/8k）与 aspect_ratio；查询结果在 data[].outputs[]",
+      "Kling-Image-v4: contents holds prompt / refer_image / element (images + elements <=10); settings controls single / series (series_amount 2-10 or auto), resolution (2k/4k/8k) and aspect_ratio; results come from data[].outputs[]",
+    ),
+  }),
+  apiRefOf({
+    id: "wand/kling-image/long-image-generation",
+    family: KLING_IMAGE_V4,
+    apiName: "long-image-generation",
+    path: "/v1/wand/kling/long-image-generation",
+    modelNote: T(
+      "Kling-Image-v4-long：settings.skill 选 ecommerce（refer_image 传 1~3 张商品图，length 生效）或 webpage（style_refer_image / subject_refer_image），固定输出一张长图",
+      "Kling-Image-v4-long: settings.skill selects ecommerce (1-3 refer_image product images, length applies) or webpage (style_refer_image / subject_refer_image); always outputs one long image",
+    ),
+  }),
   apiRefOf({ id: "wand/hidream-image/images/generations", family: HIDREAM_IMAGE, apiName: "generations" }),
   apiRefOf({ id: "wand/hidream-image/images/edits", family: HIDREAM_IMAGE, apiName: "edits" }),
+  apiRefOf({ id: "wand/minimax-image/generation", family: MINIMAX_IMAGE, apiName: "generation" }),
+  apiRefOf({ id: "wand/minimax-image/edits", family: MINIMAX_IMAGE, apiName: "edits" }),
   // ---- 视频 ----
   apiRefOf({ id: "wand/hunyuan-video/generation", family: HY_VIDEO }),
   apiRefOf({ id: "wand/kling/text-to-video", family: KLING_VIDEO, apiName: "text-to-video" }),
   apiRefOf({ id: "wand/kling/image-to-video", family: KLING_VIDEO, apiName: "image-to-video" }),
-  apiRefOf({ id: "wand/kling/omni-video", family: KLING_VIDEO_OMNI, models: ["kling-video-v4", "kling-video-v3-omni", "kling-video-o1"] }),
+  apiRefOf({ id: "wand/kling/omni-video", family: KLING_VIDEO_OMNI, models: [KV4, KV4_FLASH, KV3_OMNI, KO1] }),
   apiRefOf({ id: "wand/kling/motion-control", family: KLING_MOTION_CONTROL }),
   apiRefOf({ id: "wand/vidu/text-to-video", family: VIDU_VIDEO, apiName: "text-to-video" }),
   apiRefOf({ id: "wand/vidu/image-to-video", family: VIDU_VIDEO, apiName: "image-to-video" }),
@@ -2394,11 +2801,13 @@ export const APIS: ApiRef[] = [
   apiRefOf({ id: "wand/vidu/reference-to-video", family: VIDU_VIDEO, apiName: "reference-to-video" }),
   apiRefOf({ id: "wand/pixverse/text-to-video", family: PIXVERSE, apiName: "text-to-video" }),
   apiRefOf({ id: "wand/pixverse/image-to-video", family: PIXVERSE, apiName: "image-to-video" }),
-  apiRefOf({ id: "wand/pixverse/start-end-to-video", family: PIXVERSE, apiName: "start-end-to-video" }),
-  apiRefOf({ id: "wand/pixverse/reference-to-video", family: PIXVERSE, apiName: "reference-to-video" }),
+  // v6.0-max 仅文生 / 图生（指南模型列表：不支持首尾帧与参考生）
+  apiRefOf({ id: "wand/pixverse/start-end-to-video", family: PIXVERSE, apiName: "start-end-to-video", models: ["pixverse-video-v6.0", "pixverse-video-c1", "pixverse-video-v5.6"] }),
+  apiRefOf({ id: "wand/pixverse/reference-to-video", family: PIXVERSE, apiName: "reference-to-video", models: ["pixverse-video-v6.0", "pixverse-video-c1", "pixverse-video-v5.6"] }),
   apiRefOf({ id: "wand/minimax-video/generation", family: MINIMAX_V1 }),
   apiRefOf({ id: "wand/minimax-video-v2/generation", family: MINIMAX_V2 }),
   apiRefOf({ id: "wand/vega-videos/tasks", family: WAND_VIDEO }),
+  apiRefOf({ id: "wand/videos/previs", family: WAND_PREVIS }),
   // ---- 3D ----
   apiRefOf({
     id: "api/3d/submit",
@@ -2446,6 +2855,8 @@ export function apiSupportsModel(api: ApiRef, model: string): boolean {
  * 返回错误文案；通过返回 undefined。
  */
 export function checkBody(api: ApiRef, body: Obj): string | undefined {
+  // 先规整输入别名（如白模的 image_url / blender_url → url），再走模型 / 必填 / 接口校验
+  (api.normalizeBody ?? api.family.normalizeBody)?.(body);
   const model = str(body["model"]) ?? "";
   for (const p of api.params) {
     if (has(body, p.path) && p.models && !p.models.includes(model)) {

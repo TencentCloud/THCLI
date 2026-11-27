@@ -57,10 +57,12 @@ describe("注册表完整性", () => {
     for (const f of FAMILIES) {
       for (const d of [f.doc].flat()) assert.match(d, /^https:\/\/cloud\.tencent\.com\/document\/product\/1823\/\d+$/, `${f.id} ${d}`);
     }
-    assert.equal(APIS.length, 38);
+    assert.equal(APIS.length, 43);
     assert.equal(new Set(APIS.map((e) => e.id)).size, APIS.length);
     assert.equal(ep("wand/vidu/text-to-video").path, "/v1/wand/vidu/text-to-video");
     assert.equal(ep("api/3d/submit").path, "/v1/api/3d/submit");
+    assert.equal(ep("wand/kling-image/image-generation").path, "/v1/wand/kling/image-generation");
+    assert.equal(ep("wand/kling-image/long-image-generation").path, "/v1/wand/kling/long-image-generation");
   });
 
   it("flag 名 = 字段名下划线换连字符；接口内无重复字段；不再有 model 之外的公共参数", () => {
@@ -98,8 +100,12 @@ describe("注册表完整性", () => {
       ["wand/vega-images/generations", ["prompt", "input", "size"]],
       ["wand/vidu-image/generation", ["prompt", "images", "aspect_ratio", "resolution", "seed", "callback_url"]],
       ["wand/kling-image/generation", ["prompt", "negative_prompt", "image", "image_list", "element_list", "aspect_ratio", "resolution", "n", "watermark_info", "result_type", "series_amount"]],
+      ["wand/kling-image/image-generation", ["contents", "settings", "options"]],
+      ["wand/kling-image/long-image-generation", ["contents", "settings", "options"]],
       ["wand/hidream-image/images/generations", ["prompt", "size"]],
       ["wand/hidream-image/images/edits", ["prompt", "images", "size"]],
+      ["wand/minimax-image/generation", ["prompt", "n", "size", "aspect_ratio", "area", "output_format", "response_format", "output_compression", "aigc_watermark", "disable_prompt_enhanced"]],
+      ["wand/minimax-image/edits", ["images", "prompt", "n", "size", "aspect_ratio", "area", "output_format", "response_format", "output_compression", "aigc_watermark", "disable_prompt_enhanced"]],
       ["wand/hunyuan-video/generation", ["prompt", "negative_prompt", "image", "image_url", "n", "duration", "aspect_ratio", "resolution", "revise", "moderation", "seed", "footnote"]],
       ["wand/kling/text-to-video", ["prompt", "settings", "options"]],
       ["wand/kling/image-to-video", ["contents", "settings", "options"]],
@@ -116,6 +122,7 @@ describe("注册表完整性", () => {
       ["wand/minimax-video/generation", ["prompt", "prompt_optimizer", "fast_pretreatment", "duration", "resolution", "aigc_watermark", "first_frame_image", "last_frame_image"]],
       ["wand/minimax-video-v2/generation", ["content", "resolution", "duration", "ratio", "aigc_watermark", "extra"]],
       ["wand/vega-videos/tasks", ["content", "resolution", "ratio", "duration", "options"]],
+      ["wand/videos/previs", ["contents", "settings"]],
       ["api/3d/submit", ["prompt", "image_base64", "image_url", "multi_view_images", "enable_pbr", "face_count", "generate_type", "polygon_type", "result_format", "enable_geometry"]],
       ["wand/hunyuan-image/world2-panorama", ["prompt", "image_url"]],
       ["wand/hunyuan-video/world2-scene", ["prompt", "image_url"]],
@@ -144,7 +151,11 @@ describe("注册表完整性", () => {
     assert.deepEqual(ep("wand/vidu/start-end-to-video").models, ["vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q2-pro", "vidu-video-q2-turbo"]);
     assert.ok(!ep("wand/vidu/text-to-video").models.includes("vidu-video-q4-preview"), "q4-preview 只支持图生 / 参考生");
     assert.ok(!apiSupportsModel(ep("wand/vidu/text-to-video"), "vidu-video-q3"));
-    assert.deepEqual(ep("wand/si-image/generation").models, ["seedream-image-v5.0-pro", "seedream-image-v5.0-lite", "seedream-image-v5.0-flash"]);
+    assert.deepEqual(ep("wand/si-image/generation").models, ["seedream-image-v5.5", "seedream-image-v5.0-pro", "seedream-image-v5.0-lite", "seedream-image-v5.0-flash"]);
+    assert.deepEqual(ep("wand/minimax-image/generation").models, ["minimax-image-h3", "minimax-image-h3-highspeed"]);
+    assert.deepEqual(ep("wand/kling-image/image-generation").models, ["kling-image-v4"]);
+    assert.deepEqual(ep("wand/kling-image/long-image-generation").models, ["kling-image-v4-long"]);
+    assert.deepEqual(ep("wand/kling/omni-video").models, ["kling-video-v4", "kling-video-v4-flash", "kling-video-v3-omni", "kling-video-o1"]);
     // asr 族是单族多文档：Hy / WAND 的同步 + 异步四份全部列出（编号取自文档站语音识别分类页）
     assert.deepEqual(familyOf("hy-asr-3.0-preview")!.doc, [
       "https://cloud.tencent.com/document/product/1823/135791",
@@ -158,6 +169,7 @@ describe("注册表完整性", () => {
     const expected: Array<[string, number]> = [
       ["hy-image-v3", 8192],
       ["seedream-image-v5.0-pro", 600],
+      ["minimax-image-h3", 32000],
       ["kling-image-v3", 2500],
       ["kling-video-v3", 26000],
       ["vidu-video-q3", 5000],
@@ -211,8 +223,22 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     bad("api/3d/submit", { model: "hy-3d-express", prompt: "p", face_count: 5000 }, /--face-count is only supported/);
     bad("api/3d/submit", { model: "hy-3d-3.1", prompt: "p", enable_geometry: true }, /--enable-geometry is only supported by hy-3d-express/);
     bad("wand/pixverse/text-to-video", { model: "pixverse-video-c1", prompt: "p", duration: 5, quality: "720p", generate_multi_clip_switch: true }, /only supported by pixverse-video-v6.0/);
-    // v3-turbo 图生视频允许尾帧（TokenPlan 最终版 9-23：type=first_frame/last_frame，1~2 张）
-    ok("wand/kling/image-to-video", { model: "kling-video-v3-turbo", contents: [{ type: "prompt", text: "p" }, { type: "first_frame", url: "u" }, { type: "last_frame", url: "v" }], settings: { resolution: "1080p", duration: 5 } });
+    // v6.0-max 仅文生 / 图生：首尾帧与参考生接口白名单排除；multi_clip 仍仅 v6.0
+    assert.ok(ep("wand/pixverse/text-to-video").models.includes("pixverse-video-v6.0-max"));
+    assert.ok(ep("wand/pixverse/image-to-video").models.includes("pixverse-video-v6.0-max"));
+    assert.ok(!ep("wand/pixverse/start-end-to-video").models.includes("pixverse-video-v6.0-max"));
+    assert.ok(!ep("wand/pixverse/reference-to-video").models.includes("pixverse-video-v6.0-max"));
+    ok("wand/pixverse/text-to-video", { model: "pixverse-video-v6.0-max", prompt: "p", duration: 15, quality: "1080p", aspect_ratio: "21:9" });
+    assert.equal(apiSupportsModel(ep("wand/pixverse/start-end-to-video"), "pixverse-video-v6.0-max"), false);
+    assert.equal(apiSupportsModel(ep("wand/pixverse/reference-to-video"), "pixverse-video-v6.0-max"), false);
+    assert.equal(apiSupportsModel(ep("wand/pixverse/text-to-video"), "pixverse-video-v6.0-max"), true);
+    bad("wand/pixverse/text-to-video", { model: "pixverse-video-v6.0-max", prompt: "p", duration: 5, quality: "720p", generate_multi_clip_switch: true }, /only supported by pixverse-video-v6.0/);
+    // MiniMax V2 族模型扩展：h3-highspeed / h3-lite
+    assert.deepEqual(ep("wand/minimax-video-v2/generation").models, ["minimax-video-h3", "minimax-video-h3-highspeed", "minimax-video-h3-lite", "minimax-video-h3-max"]);
+    ok("wand/minimax-video-v2/generation", { model: "minimax-video-h3-highspeed", content: [{ type: "text", text: "p" }], resolution: "768P", duration: 6, ratio: "16:9" });
+    ok("wand/minimax-video-v2/generation", { model: "minimax-video-h3-lite", content: [{ type: "text", text: "p" }], resolution: "768P", duration: 4, ratio: "16:9" });
+    // v3-turbo 图生不支持尾帧（2026-11 调用指南；早期 TokenPlan 9-23 曾允许，以新版指南为准）
+    bad("wand/kling/image-to-video", { model: "kling-video-v3-turbo", contents: [{ type: "prompt", text: "p" }, { type: "first_frame", url: "u" }, { type: "last_frame", url: "v" }], settings: { resolution: "1080p", duration: 5 } }, /does not support block type last_frame/);
     // h3-max 支持多模态参考（与 h3 同权，调用指南口径）
     ok("wand/minimax-video-v2/generation", { model: "minimax-video-h3-max", content: [{ type: "text", text: "p" }, { type: "image_url", image_url: { url: "u" }, role: "reference_image" }], resolution: "768P", duration: 6, ratio: "16:9" });
     ok("wand/minimax-video-v2/generation", { model: "minimax-video-h3-max", content: [{ type: "text", text: "p" }, { type: "image_url", image_url: { url: "u" }, role: "first_frame" }], resolution: "768P", duration: 6, ratio: "16:9" });
@@ -226,6 +252,72 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok("wand/kling-image/generation", { model: "kling-image-v3-omni", prompt: "p", result_type: "series", series_amount: "auto" });
     bad("wand/kling-image/generation", { model: "kling-image-v3-omni", prompt: "p", series_amount: 12 }, /2~9/);
     bad("wand/kling-image/generation", { model: "kling-image-v3", prompt: "p", negative_prompt: "x", image: "a" }, /text-to-image only|without --image/);
+  });
+
+  it("Kling-Image-v4：contents / settings 结构、提示词配额、组图与数量约束", () => {
+    const I = "wand/kling-image/image-generation";
+    const m = "kling-image-v4";
+    const prompt = (text = "p") => ({ type: "prompt", text });
+    const ref = (url = "https://x/a.png") => ({ type: "refer_image", url });
+    // 最小合法体：settings 可省
+    ok(I, { model: m, contents: [prompt()] });
+    ok(I, {
+      model: m,
+      contents: [prompt("以 @dog 为参考"), { ...ref(), id: "dog" }, { type: "element", element_id: "e1", id: "cat" }],
+      settings: { result_type: "series", series_amount: "auto", resolution: "8k", aspect_ratio: "auto" },
+      options: { watermark_info: { enabled: true } },
+    });
+    // contents 非空 / 必须含 prompt / prompt 非空
+    bad(I, { model: m, contents: [] }, /--contents is required/);
+    bad(I, { model: m, contents: [ref()] }, /at least one type=prompt/);
+    bad(I, { model: m, contents: [{ type: "prompt", text: "  " }] }, /text must not be empty/);
+    // 素材类型 / 必带字段 / text 只能放 prompt 块
+    bad(I, { model: m, contents: [prompt(), { type: "video_url", url: "https://x/a.mp4" }] }, /does not support block type video_url/);
+    bad(I, { model: m, contents: [prompt(), { type: "refer_image" }] }, /missing the url field/);
+    bad(I, { model: m, contents: [prompt(), { type: "element" }] }, /missing the element_id field/);
+    bad(I, { model: m, contents: [prompt(), { ...ref(), text: "x" }] }, /own type=prompt block/);
+    // id 唯一
+    bad(I, { model: m, contents: [prompt(), { ...ref(), id: "a" }, { ...ref(), id: "a" }] }, /Duplicate block id a/);
+    // 图片 + 主体合计 ≤10
+    ok(I, { model: m, contents: [prompt(), ...Array.from({ length: 10 }, () => ref())] });
+    bad(I, { model: m, contents: [prompt(), ...Array.from({ length: 10 }, () => ref()), { type: "element", element_id: "e" }] }, /limited to 10/);
+    // 提示词配额：英文 50000 / 非英文 21000（混合按比例相加）
+    ok(I, { model: m, contents: [prompt("a".repeat(50_000))] });
+    bad(I, { model: m, contents: [prompt("a".repeat(50_001))] }, /English chars/);
+    ok(I, { model: m, contents: [prompt("中".repeat(21_000))] });
+    bad(I, { model: m, contents: [prompt("中".repeat(21_001))] }, /non-English chars/);
+    // settings：n 1~9 / series_amount 2~10 或 auto
+    bad(I, { model: m, contents: [prompt()], settings: { n: 0 } }, /settings.n must be an integer 1-9/);
+    bad(I, { model: m, contents: [prompt()], settings: { n: 10 } }, /settings.n must be an integer 1-9/);
+    ok(I, { model: m, contents: [prompt()], settings: { n: 9 } });
+    bad(I, { model: m, contents: [prompt()], settings: { result_type: "series", series_amount: 11 } }, /2-10/);
+    bad(I, { model: m, contents: [prompt()], settings: { result_type: "series", series_amount: 1 } }, /2-10/);
+  });
+
+  it("Kling-Image-v4-long：skill 必填、参考图类型与数量、提示词配额", () => {
+    const L = "wand/kling-image/long-image-generation";
+    const m = "kling-image-v4-long";
+    const prompt = { type: "prompt", text: "商品详情页" };
+    const ref = (type = "refer_image") => ({ type, url: "https://x/a.png" });
+    // settings 必填；skill 必填且枚举
+    bad(L, { model: m, contents: [prompt] }, /--settings is required/);
+    bad(L, { model: m, contents: [prompt], settings: {} }, /requires settings.skill/);
+    bad(L, { model: m, contents: [prompt], settings: { skill: "poster" } }, /ecommerce \/ webpage only/);
+    // ecommerce：1~3 张 refer_image，禁用风格 / 主体参考
+    ok(L, { model: m, contents: [prompt, ref()], settings: { skill: "ecommerce", length: "long", resolution: "2k" } });
+    bad(L, { model: m, contents: [prompt], settings: { skill: "ecommerce" } }, /1-3 refer_image/);
+    bad(L, { model: m, contents: [prompt, ref(), ref(), ref(), ref()], settings: { skill: "ecommerce" } }, /1-3 refer_image/);
+    bad(L, { model: m, contents: [prompt, ref(), ref("style_refer_image")], settings: { skill: "ecommerce" } }, /style_refer_image \/ subject_refer_image are not supported/);
+    // webpage：禁用 refer_image，可用风格 / 主体参考
+    ok(L, { model: m, contents: [prompt, ref("style_refer_image")], settings: { skill: "webpage" } });
+    ok(L, { model: m, contents: [prompt, ref("subject_refer_image")], settings: { skill: "webpage" } });
+    bad(L, { model: m, contents: [prompt, ref()], settings: { skill: "webpage" } }, /refer_image is not supported/);
+    // 不支持 element
+    bad(L, { model: m, contents: [prompt, { type: "element", element_id: "e" }], settings: { skill: "ecommerce" } }, /does not support block type element/);
+    // 提示词配额：英文 166000 / 非英文 71000
+    ok(L, { model: m, contents: [{ type: "prompt", text: "a".repeat(166_000) }], settings: { skill: "webpage" } });
+    bad(L, { model: m, contents: [{ type: "prompt", text: "a".repeat(166_001) }], settings: { skill: "webpage" } }, /English chars/);
+    bad(L, { model: m, contents: [{ type: "prompt", text: "中".repeat(71_001) }], settings: { skill: "webpage" } }, /non-English chars/);
   });
 
   it("互斥 / 二选一", () => {
@@ -403,10 +495,23 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     const last = { type: "last_frame", url: "https://x/b.jpg" };
     const v = "https://x/in.mp4";
 
-    // 文生：v4 21:9 / 30s；21:9 仅 v4；4k 仅 V3；时长按模型；audio / multi_shot 按模型
+    // 文生：v4 系 21:9；4k 仅 v4 / V3 / V3-Omni；时长按模型；audio / multi_shot 按模型；v4-flash 仅 720p / 3~20s
     ok(T2V, { model: "kling-video-v4", prompt: "p", settings: { aspect_ratio: "21:9", duration: 30 } });
-    bad(T2V, { model: "kling-video-v3", prompt: "p", settings: { aspect_ratio: "21:9" } }, /21:9 is kling-video-v4 only/);
-    bad(T2V, { model: "kling-video-v4", prompt: "p", settings: { resolution: "4k" } }, /does not support 4k/);
+    bad(T2V, { model: "kling-video-v3", prompt: "p", settings: { aspect_ratio: "21:9" } }, /21:9 is kling-video-v4 \/ v4-flash only/);
+    ok(T2V, { model: "kling-video-v4", prompt: "p", settings: { resolution: "4k" } });
+    bad(T2V, { model: "kling-video-v4-flash", prompt: "p", settings: { resolution: "4k" } }, /does not support 4k/);
+    bad(T2V, { model: "kling-video-v3-turbo", prompt: "p", settings: { resolution: "4k" } }, /does not support 4k/);
+    // dynamic_range 仅 v4：sdr 直接可用；hdr 需 resolution 显式 1080p / 4k
+    ok(T2V, { model: "kling-video-v4", prompt: "p", settings: { dynamic_range: "sdr" } });
+    ok(T2V, { model: "kling-video-v4", prompt: "p", settings: { dynamic_range: "hdr", resolution: "1080p" } });
+    ok(T2V, { model: "kling-video-v4", prompt: "p", settings: { dynamic_range: "hdr", resolution: "4k" } });
+    bad(T2V, { model: "kling-video-v4", prompt: "p", settings: { dynamic_range: "hdr", resolution: "720p" } }, /hdr requires resolution/);
+    bad(T2V, { model: "kling-video-v4", prompt: "p", settings: { dynamic_range: "hdr" } }, /hdr requires resolution/);
+    bad(T2V, { model: "kling-video-v4-flash", prompt: "p", settings: { dynamic_range: "sdr" } }, /settings\.dynamic_range is only supported by kling-video-v4/);
+    bad(T2V, { model: "kling-video-v3", prompt: "p", settings: { dynamic_range: "hdr", resolution: "1080p" } }, /settings\.dynamic_range is only supported by kling-video-v4/);
+    ok(T2V, { model: "kling-video-v4-flash", prompt: "p", settings: { aspect_ratio: "21:9", duration: 20 } });
+    bad(T2V, { model: "kling-video-v4-flash", prompt: "p", settings: { resolution: "1080p" } }, /720p/);
+    bad(T2V, { model: "kling-video-v4-flash", prompt: "p", settings: { duration: 21 } }, /3~20/);
     ok(T2V, { model: "kling-video-v3", prompt: "p", settings: { resolution: "4k", duration: 15, multi_shot: false, audio: "native" } });
     bad(T2V, { model: "kling-video-v3", prompt: "p", settings: { duration: 16 } }, /3~15/);
     bad(T2V, { model: "kling-video-v2.6", prompt: "p", settings: { duration: 7 } }, /5 \/ 10/);
@@ -416,16 +521,20 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(T2V, { model: "kling-video-v2.6", prompt: "p", settings: { audio: "native", resolution: "1080p" } });
     // 提示词：v4 中英加权；V3 ≤3072；其余 ≤2500
     ok(T2V, { model: "kling-video-v4", prompt: "a".repeat(26000) });
-    bad(T2V, { model: "kling-video-v4", prompt: "中".repeat(11001) }, /kling-video-v4 length limit/);
-    bad(T2V, { model: "kling-video-v4", prompt: "a".repeat(13000) + "中".repeat(5600) }, /kling-video-v4 length limit/);
+    bad(T2V, { model: "kling-video-v4", prompt: "中".repeat(11001) }, /kling-video-v4 \/ v4-flash length limit/);
+    bad(T2V, { model: "kling-video-v4", prompt: "a".repeat(13000) + "中".repeat(5600) }, /kling-video-v4 \/ v4-flash length limit/);
     ok(T2V, { model: "kling-video-v3", prompt: "a".repeat(3072) });
     bad(T2V, { model: "kling-video-v3-turbo", prompt: "a".repeat(2501) }, /2500/);
 
     // 图生：须 prompt + first_frame；素材类型按模型；音色需 audio 非 off；V2.6 / V2.5 首尾帧清晰度
     bad(I2V, { model: "kling-video-v3", contents: [first] }, /at least one type=prompt and one type=first_frame/);
     ok(I2V, { model: "kling-video-v4", contents: [p, first, last] });
-    // TokenPlan 最终版（9-23）：v3-turbo 允许尾帧；但 element 仍不在其白名单
-    ok(I2V, { model: "kling-video-v3-turbo", contents: [p, first, last], settings: { resolution: "1080p" } });
+    // v4 图生支持中间帧；v4-flash 仅 prompt / first_frame
+    ok(I2V, { model: "kling-video-v4", contents: [p, first, { type: "middle_frame", url: "https://x/m.jpg" }, last] });
+    ok(I2V, { model: "kling-video-v4-flash", contents: [p, first] });
+    bad(I2V, { model: "kling-video-v4-flash", contents: [p, first, last] }, /does not support block type last_frame/);
+    // v3-turbo 无尾帧（2026-11 调用指南），element 亦不在其白名单
+    bad(I2V, { model: "kling-video-v3-turbo", contents: [p, first, last], settings: { resolution: "1080p" } }, /does not support block type last_frame/);
     bad(I2V, { model: "kling-video-v3-turbo", contents: [p, first, { type: "element", element_id: "e" }] }, /does not support block type element/);
     bad(I2V, { model: "kling-video-v4", contents: [p, first, { type: "element", element_id: "e" }] }, /does not support block type element/);
     bad(I2V, { model: "kling-video-v3", contents: [p, first, { ...first }] }, /At most 1 first_frame/);
@@ -440,10 +549,15 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(I2V, { model: "kling-video-v2.5-turbo", contents: [p, first, last], settings: { resolution: "1080p" } });
     bad(I2V, { model: "kling-video-v3", contents: [{ type: "prompt", text: "a".repeat(2501) }, first] }, /2500/);
 
-    // 全能 v4：21:9 / adaptive；不支持 base_video / audio；视频仅 URL；数量上限
+    // 全能 v4 / v4-flash：21:9 / adaptive；支持 base_video 与 audio（native / original）；数量上限
     ok(O, { model: "kling-video-v4", contents: [p, { type: "feature_video", url: v }], settings: { aspect_ratio: "adaptive", duration: 30 } });
-    bad(O, { model: "kling-video-v4", contents: [p, { type: "base_video", url: v }] }, /does not support base_video/);
-    bad(O, { model: "kling-video-v4", contents: [p, first], settings: { audio: "off" } }, /settings\.audio is only supported by/);
+    ok(O, { model: "kling-video-v4", contents: [p, { type: "base_video", url: v }], settings: { audio: "original" } });
+    bad(O, { model: "kling-video-v4", contents: [p, first], settings: { audio: "off" } }, /only supports native \/ original/);
+    // v4-flash：不支持 middle_frame / last_frame / voice；仅 720p
+    ok(O, { model: "kling-video-v4-flash", contents: [p, { type: "base_video", url: v }], settings: { audio: "native", duration: 20 } });
+    bad(O, { model: "kling-video-v4-flash", contents: [p, first, last] }, /does not support middle_frame \/ last_frame \/ voice/);
+    bad(O, { model: "kling-video-v4-flash", contents: [p, { type: "voice", voice_id: "vv", id: "1" }] }, /does not support middle_frame \/ last_frame \/ voice/);
+    bad(O, { model: "kling-video-v4-flash", contents: [p, first], settings: { resolution: "1080p" } }, /720p/);
     // v4 feature_video 支持本地文件（编码为 data URL）
     ok(O, { model: "kling-video-v4", contents: [p, { type: "feature_video", url: "data:video/mp4;base64,AAAA" }] });
     const refs = (n: number) => Array.from({ length: n }, (_, i) => ({ type: "refer_image", url: `https://x/${i}.jpg` }));
@@ -453,7 +567,7 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     bad(O, { model: "kling-video-v4", contents: [p, { type: "refer_image", url: "data:image/jpeg;base64," + "A".repeat(40_000_002) }] }, /30MB/);
     const els = (n: number) => Array.from({ length: n }, (_, i) => ({ type: "element", element_id: `e${i}` }));
     bad(O, { model: "kling-video-v4", contents: [p, ...refs(10), ...els(6)] }, /at most 15 materials/);
-    bad(O, { model: "kling-video-v3-omni", contents: [p, first], settings: { aspect_ratio: "adaptive" } }, /adaptive is kling-video-v4 only/);
+    bad(O, { model: "kling-video-v3-omni", contents: [p, first], settings: { aspect_ratio: "adaptive" } }, /adaptive is kling-video-v4 \/ v4-flash only/);
 
     // 全能 V3-Omni / O1：组合限制
     const ar = { aspect_ratio: "16:9" };
@@ -492,6 +606,113 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
   it("提示词超长按族上限拦截（prompt / text）", () => {
     bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "x".repeat(601) }, /600-character limit/);
     bad("wand/minimax-tts/sync_tts", { model: "minimax-speech-2.8-hd", text: "x".repeat(10001), voice_setting: { voice_id: "v" } }, /10000-character limit/);
+  });
+
+  it("seedream v5.5：模型组扩展与 images / fast / auto 约束", () => {
+    const SI = "wand/si-image/generation";
+    const imgs = (n: number) => Array.from({ length: n }, (_, i) => `https://x/${i}.png`);
+    ok(SI, { model: "seedream-image-v5.5", prompt: "p", layer_decomposition: true, background: "auto" });
+    ok(SI, { model: "seedream-image-v5.5", prompt: "p", images: imgs(10) });
+    bad(SI, { model: "seedream-image-v5.5", prompt: "p", images: imgs(11) }, /At most 10 reference images/);
+    bad(SI, { model: "seedream-image-v5.0-lite", prompt: "p", images: imgs(15) }, /At most 14 reference images/);
+    ok(SI, { model: "seedream-image-v5.0-pro", prompt: "p", images: imgs(10) });
+    bad(SI, { model: "seedream-image-v5.0-pro", prompt: "p", images: imgs(11) }, /At most 10 reference images/);
+    bad(SI, { model: "seedream-image-v5.0-lite", prompt: "p", optimize_prompt_options: { mode: "fast" } }, /fast is not supported/);
+    bad(SI, { model: "seedream-image-v5.5", prompt: "p", optimize_prompt_options: { mode: "fast" } }, /fast is not supported/);
+    ok(SI, { model: "seedream-image-v5.0-pro", prompt: "p", optimize_prompt_options: { mode: "fast" } });
+    bad(SI, { model: "seedream-image-v5.0-pro", prompt: "p", background: "auto" }, /v5\.5 only/);
+  });
+
+  it("minimax 生图：size / aspect_ratio / area 互斥与 edits 参考图约束", () => {
+    const GEN = "wand/minimax-image/generation";
+    const EDITS = "wand/minimax-image/edits";
+    ok(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x1536" });
+    ok(GEN, { model: "minimax-image-h3", prompt: "p", size: "auto", aspect_ratio: "16:9", area: "2K" });
+    ok(GEN, { model: "minimax-image-h3-highspeed", prompt: "p", aspect_ratio: "9:16" });
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x1536", aspect_ratio: "16:9" }, /aspect_ratio \/ area cannot be set/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x1536", area: "2K" }, /aspect_ratio \/ area cannot be set/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "800x800" }, /Invalid size/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x100" }, /Invalid size/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", aspect_ratio: "400:1" }, /Invalid aspect_ratio/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", aspect_ratio: "5:1" }, /Invalid aspect_ratio/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", n: 11 }, /integer 1-10/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", output_compression: 101 }, /integer 0-100/);
+    ok(EDITS, { model: "minimax-image-h3", prompt: "p", images: [{ image_url: "https://x/a.jpg" }, { url: "https://x/b.jpg" }] });
+    bad(EDITS, { model: "minimax-image-h3", prompt: "p", images: [] }, /1-16/);
+    bad(EDITS, { model: "minimax-image-h3", prompt: "p", images: Array.from({ length: 17 }, () => ({ url: "https://x/a.jpg" })) }, /1-16/);
+    bad(EDITS, { model: "minimax-image-h3", prompt: "p", images: [{ image_url: "https://x/a.jpg" }, {}] }, /each images element/i);
+    bad(EDITS, { model: "minimax-image-h3" }, /--prompt is required/);
+  });
+
+  it("WAND 白模视频（vega previs）：contents 结构、text 拼接上限、lite 不支持 blender、settings 约束", () => {
+    const ID = "wand/videos/previs";
+    const PRO = "wand-vega-previs-1.0-pro";
+    const LITE = "wand-vega-previs-1.0-lite";
+    // 平台真实模型 ID（/v1/models 口径）；调用指南里的 wand-vega-video-1.0-previs-* 是错的，服务端 400004
+    assert.deepEqual(ep(ID).models, ["wand-vega-previs-1.0-pro", "wand-vega-previs-1.0-flash", LITE]);
+    const text = (s: string) => ({ type: "text", text: s });
+    const img = (url?: string) => (url ? { type: "image_url", url } : { type: "image_url" });
+    const blend = (url: string) => ({ type: "blender_url", url });
+    // 最小合法体 / 完整多模态
+    ok(ID, { model: PRO, contents: [text("p")] });
+    ok(ID, { model: PRO, contents: [text("p"), img("https://x/a.png"), blend("https://x/s.blend")], settings: { aspect_ratio: "16:9", previous_task_id: "t1" } });
+    // contents 必填（空值由 required 检查先拦）；validateBody 兜底的非空数组检查直接断言
+    bad(ID, { model: PRO }, /--contents is required/);
+    bad(ID, { model: PRO, contents: [] }, /--contents is required/);
+    const family = ep(ID).family;
+    assert.match(family.validateBody!({ model: PRO, contents: [] }) ?? "", /contents is required and must be a non-empty array/);
+    assert.match(family.validateBody!({ model: PRO, contents: "x" }) ?? "", /contents is required and must be a non-empty array/);
+    // 至少 1 个 text 元素
+    bad(ID, { model: PRO, contents: [img("https://x/a.png")] }, /at least one type=text element/);
+    // 非法 type / type=text 的 text 必填非空
+    bad(ID, { model: PRO, contents: [{ type: "video_url", url: "https://x/a.mp4" }] }, /Block type video_url is not supported/);
+    bad(ID, { model: PRO, contents: [{ type: "text" }] }, /non-empty text/);
+    bad(ID, { model: PRO, contents: [text("   ")] }, /non-empty text/);
+    // 素材地址字段名：示例用 url，参数表用 type 同名字段（image_url / blender_url），不做跨字段回退
+    ok(ID, { model: PRO, contents: [text("p"), { type: "image_url", image_url: "https://x/a.png" }] });
+    ok(ID, { model: PRO, contents: [text("p"), { type: "blender_url", blender_url: "https://x/s.blend" }] });
+    bad(ID, { model: PRO, contents: [text("p"), { type: "image_url", blender_url: "https://x/s.blend" }] }, /must provide a url material address/);
+    bad(ID, { model: PRO, contents: [text("p"), { type: "blender_url", image_url: "https://x/a.png" }] }, /must provide a url material address/);
+    bad(ID, { model: PRO, contents: [text("p"), { type: "image_url", image_url: `https://x/${"a".repeat(2048)}` }] }, /at most 2048 characters/);
+    // 别名字段在 checkBody 入口归一到 url：提交体只带 url（显式 url 优先）
+    const aliasBody = {
+      model: PRO,
+      contents: [
+        text("p"),
+        { type: "image_url", image_url: "https://x/a.png" },
+        { type: "blender_url", url: "https://x/b.blend", blender_url: "https://x/s.blend" },
+      ],
+    };
+    assert.equal(checkBody(ep(ID), aliasBody), undefined);
+    assert.deepEqual(aliasBody.contents, [text("p"), { type: "image_url", url: "https://x/a.png" }, { type: "blender_url", url: "https://x/b.blend" }]);
+    // 素材 url 必填 / ≤2048 字符
+    bad(ID, { model: PRO, contents: [text("p"), img()] }, /must provide a url material address/);
+    bad(ID, { model: PRO, contents: [text("p"), img(`https://x/${"a".repeat(2048)}`)] }, /at most 2048 characters/);
+    // lite 不支持 blender；pro/flash 支持
+    bad(ID, { model: LITE, contents: [text("p"), blend("https://x/s.blend")] }, /previs-lite does not support Blender/);
+    ok(ID, { model: LITE, contents: [text("p"), img("https://x/a.png")] });
+    // text 拼接 ≤100000（多个 text 按数组顺序合计）
+    ok(ID, { model: PRO, contents: [text("a".repeat(60000)), text("b".repeat(40000))] });
+    bad(ID, { model: PRO, contents: [text("a".repeat(60000)), text("b".repeat(40001))] }, /at most 100000 characters \(got 100001\)/);
+    // settings.aspect_ratio：≤16 字符且不含空格或控制字符
+    ok(ID, { model: PRO, contents: [text("p")], settings: { aspect_ratio: "16:9" } });
+    bad(ID, { model: PRO, contents: [text("p")], settings: { aspect_ratio: "16:9 extra" } }, /aspect_ratio must be at most 16 characters/);
+    bad(ID, { model: PRO, contents: [text("p")], settings: { aspect_ratio: "x".repeat(17) } }, /aspect_ratio must be at most 16 characters/);
+    // settings.previous_task_id：≤64 字符
+    ok(ID, { model: PRO, contents: [text("p")], settings: { previous_task_id: "t".repeat(64) } });
+    bad(ID, { model: PRO, contents: [text("p")], settings: { previous_task_id: "t".repeat(65) } }, /previous_task_id must be at most 64/);
+    // 查询为 POST /v1/wand/videos/previs/query，body 带 task_id
+    assert.deepEqual(family.query!(PRO, "task-1"), { method: "POST", path: "/v1/wand/videos/previs/query", body: { task_id: "task-1" } });
+    // 提交响应 task_id 提取
+    assert.equal(family.taskIdOf!({ task_id: "task-1", request_id: "r" }), "task-1");
+    // 查询响应归一化：video_url 主输出，blender/brief 进 extras；processing 未终态；failed 带原因
+    const done = parseResponse(family, { status: "success", video_url: "https://x/v.mp4", blender_url: "https://x/s.blend", brief_url: "https://x/brief.md" });
+    assert.equal(done.state, "succeeded");
+    assert.deepEqual(done.urls, ["https://x/v.mp4"]);
+    assert.deepEqual(done.extraUrls, ["https://x/s.blend", "https://x/brief.md"]);
+    assert.equal(parseResponse(family, { status: "processing", video_url: "" }).state, "running");
+    const failed = parseResponse(family, { status: "failed", error_message: "boom" });
+    assert.equal(failed.state, "failed");
   });
 });
 
@@ -540,8 +761,8 @@ describe("参数解析（--<flag> 的值）", () => {
     assert.equal(paramUsage(param("wand/si-image/generation", "images")), `--images '["…","…"]'`);
     assert.equal(paramUsage(param("wand/si-image/generation", "optimize_prompt_options")), `--optimize-prompt-options '{"mode":…}'`);
     assert.equal(paramUsage(param("wand/minimax-video-v2/generation", "content")), `--content '[{"type":…,"text":…,"image_url":{"url":…},"video_url":{"url":…},"audio_url":{"url":…},"role":…}]'`);
-    assert.equal(paramUsage(param("wand/si-image/generation", "background")), "--background <transparent|opaque>");
-    assert.match(paramHelpText(param("wand/si-image/generation", "background")), /仅 seedream-image-v5.0-pro|seedream-image-v5.0-pro .*only/);
+    assert.equal(paramUsage(param("wand/si-image/generation", "background")), "--background <transparent|opaque|auto>");
+    assert.match(paramHelpText(param("wand/si-image/generation", "background")), /仅 seedream-image-v5\.5|seedream-image-v5\.5 .*only/);
   });
 });
 
@@ -699,6 +920,37 @@ describe("--param / --body（覆盖层）", () => {
     } finally {
       initLang("en");
     }
+  });
+
+  it("Kling 生图 v4：提交路径 / data.id / 查询 data[] outputs / 水印", () => {
+    const I = "wand/kling-image/image-generation";
+    const L = "wand/kling-image/long-image-generation";
+    assert.equal(ep(I).path, "/v1/wand/kling/image-generation");
+    assert.equal(ep(L).path, "/v1/wand/kling/long-image-generation");
+    assert.equal(ep(I).family.id, ep(L).family.id);
+    const fam = ep(I).family;
+    assert.deepEqual(ep(I).params.find((p) => p.path === "contents")!.media, { type: "image", encoding: "raw", keys: ["url"] });
+    assert.equal(fam.taskIdOf!({ code: 0, data: { id: "251435731-kling_image_v4-x", status: "submitted" } }), "251435731-kling_image_v4-x");
+    assert.deepEqual(fam.query!("kling-image-v4", "task-1"), { method: "GET", path: "/v1/wand/kling-image/tasks/task-1" });
+    const ok = {
+      code: 0,
+      data: [
+        {
+          id: "task-1",
+          status: "succeeded",
+          outputs: [
+            { type: "image", url: "https://x/1.png" },
+            { type: "image", url: "https://x/2.png", watermark_url: "https://x/2w.png", group_id: "g1" },
+          ],
+        },
+      ],
+      tokenhub_usage: { total_tokens: 42000 },
+    };
+    assert.deepEqual(parseResponse(fam, ok), { state: "succeeded", urls: ["https://x/1.png", "https://x/2.png"], extraUrls: ["https://x/2w.png"], error: undefined });
+    assert.equal(parseResponse(fam, { code: 0, data: [{ id: "t", status: "processing" }] }).state, "running");
+    const failed = parseResponse(fam, { code: 0, data: [{ id: "t", status: "failed", message: "content risk" }] });
+    assert.equal(failed.state, "failed");
+    assert.equal(failed.error, "content risk");
   });
 
   it("parseResponse：未到终态却带平台错误信封 → 失败（不再无限轮询）", () => {

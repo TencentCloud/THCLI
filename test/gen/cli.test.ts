@@ -71,6 +71,15 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
     assert.deepEqual(b, { model: "seedream-image-v5.0-lite", prompt: "cat", size: "2K", sequential_image_generation: "auto", watermark: true });
   });
 
+  it("与运行时选项同名的字段（minimax 生图 area）：flag 不挂载、运行时值不进请求体、--param 传值", () => {
+    const b = body(["wand/minimax-image/generation", "--model", "minimax-image-h3", "--prompt", "cat"]);
+    assert.equal("area" in b, false);
+    const withArea = body(["wand/minimax-image/generation", "--model", "minimax-image-h3", "--prompt", "cat", "--param", "area=2K"]);
+    assert.equal(withArea["area"], "2K");
+    const help = runSub(["--json", "+gen", "wand/minimax-image/generation", "--help"]).out;
+    assert.match(help, /--param area=<1K\|2K\|4K>/);
+  });
+
   it("数组 / 对象传 JSON；本地图片按字段规则编码（dataUrl / 裸 Base64）", () => {
     const b = body(["wand/si-image/generation", "--model", "seedream-image-v5.0-pro", "--prompt", "cat", "--images", `["https://x/a.jpg","${png}"]`, "--optimize-prompt-options", '{"mode":"fast"}']);
     const images = b["images"] as string[];

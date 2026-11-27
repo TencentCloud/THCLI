@@ -31,11 +31,13 @@ import {
   mapMedia,
   type MediaSpec,
   normalizeState,
+  paramCliUsage,
   paramFlagSyntax,
   paramHelpText,
   paramText,
   paramUsage,
   type ParamSpec,
+  RESERVED_FLAGS,
   parseJsonSafe,
   parseParams,
   parseParamValue,
@@ -479,6 +481,8 @@ function encodeMediaValue(family: FamilySpec, p: ParamSpec, media: MediaSpec, va
 function apiFlagValues(api: ApiRef, opts: Obj): Obj {
   const values: Obj = {};
   for (const p of api.params) {
+    // 与运行时选项同名的字段（如 minimax 生图的 area）不走 flag 取值：opts 里的值属于运行时选项
+    if (RESERVED_FLAGS.has(p.flag)) continue;
     const raw = opts[kebabToCamel(p.flag)];
     if (raw === undefined) {
       // 默认值仍可被 --param / --body 覆盖（generate 里 base 先组装、layerBody 后合并）。
@@ -1379,7 +1383,8 @@ function apiJson(api: ApiRef): Obj {
         Kind: p.kind,
         Required: p.required ?? false,
         Models: p.models,
-        Usage: paramUsage(p),
+        Reserved: RESERVED_FLAGS.has(p.flag) || undefined,
+        Usage: paramCliUsage(p),
         Desc: paramText(p.desc),
         Default: typeof p.default === "function" ? undefined : p.default,
       })),
@@ -1455,7 +1460,7 @@ function printApiBlock(api: ApiRef): void {
   // 用法行：接口 ID + 必填字段（多模型接口含 --model），其余字段见下方参数清单
   const required = [
     ...(api.models.length > 1 ? ["--model <model>"] : []),
-    ...api.params.filter((p) => p.required === true).map((p) => paramUsage(p)),
+    ...api.params.filter((p) => p.required === true).map((p) => paramCliUsage(p)),
   ];
   lines.push(t("gen.help.apiUsage", { api: api.id, required: required.length ? `${required.join(" ")} ` : "" }));
   lines.push("");
@@ -1470,10 +1475,11 @@ function printApiBlock(api: ApiRef): void {
   lines.push(`    ${model.usage}`);
   lines.push(`      ${model.desc}`);
   for (const p of api.params) {
-    lines.push(`    ${paramUsage(p)}`);
+    lines.push(`    ${paramCliUsage(p)}`);
     for (const line of paramHelpText(p).split("\n")) {
       lines.push(`      ${line}`);
     }
+    if (RESERVED_FLAGS.has(p.flag)) lines.push(`      ${t("gen.help.reservedFlag", { flag: p.flag })}`);
   }
   if (api.requestNote) {
     lines.push(`  ${t("gen.detail.requestNote")}`);
@@ -1527,6 +1533,8 @@ export function registerGenCommands(program: Command, getGlobals: () => GlobalAr
     cmd.allowUnknownOption();
   } else {
     for (const p of argvApi?.params ?? []) {
+      // 与运行时选项同名的字段不挂 flag（commander 冲突），取值走 --param / --body
+      if (RESERVED_FLAGS.has(p.flag)) continue;
       cmd.option(paramFlagSyntax(p), paramText(p.desc));
     }
   }
