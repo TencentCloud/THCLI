@@ -47,6 +47,8 @@ export interface GenTask {
   profile: string;
   site: string;
   area: string;
+  /** 提交用的 Key 别名（--api-key 临时 Key 不记）：查询沿用同一把 Key */
+  alias?: string;
   /** 已下载到本地的文件（--output 时） */
   saved?: string[];
 }
