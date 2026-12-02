@@ -1178,15 +1178,19 @@ async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): P
     throw new Error(t("gen.modelNotInApi", { model, api: apiId, models: api.models.join(" | ") }));
   }
   // 适用模型 / 必填 / 长度 / 接口规则，都在合并后的最终请求体上校验
+  // 提示取自规整前的请求体：规整丢掉了用户显式传入的字段时，要说明以哪一项为准
+  const bodyNotice = api.bodyNotice?.(body);
   const bodyError = checkBody(api, body);
   if (bodyError) throw new Error(bodyError);
+  // 走 stderr：--json 模式下不污染 stdout
+  if (bodyNotice) console.error(bodyNotice);
   const promptText = promptOf(body);
   const retries = retryOpt(opts.retry);
 
   // --dry-run：只打印最终请求（接口 + 请求体），不发请求、不消耗 token。
   // 已走完请求体相关的本地校验（参数解析 / 文件编码 / 接口校验）；Key 与地域不检查。
   if (opts.dryRun) {
-    if (emitJson({ Api: apiId, Method: "POST", Path: api.path, Body: body })) return;
+    if (emitJson({ Api: apiId, Method: "POST", Path: api.path, Body: body, ...(bodyNotice ? { Notice: bodyNotice } : {}) })) return;
     console.log(`POST ${api.path}`);
     console.log(redactLong(body));
     return;
