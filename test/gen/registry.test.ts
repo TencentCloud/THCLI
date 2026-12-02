@@ -27,6 +27,7 @@ import {
   parseParams,
   parseParamValue,
   parseResponse,
+  RESERVED_FLAGS,
 } from "../../src/core/gen-registry.js";
 
 // 校验文案走 locales：本文件按英文断言（node --test 每个文件独立进程，不影响其他文件）；中文另有专门用例
@@ -57,7 +58,7 @@ describe("注册表完整性", () => {
     for (const f of FAMILIES) {
       for (const d of [f.doc].flat()) assert.match(d, /^https:\/\/cloud\.tencent\.com\/document\/product\/1823\/\d+$/, `${f.id} ${d}`);
     }
-    assert.equal(APIS.length, 43);
+    assert.equal(APIS.length, 42);
     assert.equal(new Set(APIS.map((e) => e.id)).size, APIS.length);
     assert.equal(ep("wand/vidu/text-to-video").path, "/v1/wand/vidu/text-to-video");
     assert.equal(ep("api/3d/submit").path, "/v1/api/3d/submit");
@@ -65,11 +66,18 @@ describe("注册表完整性", () => {
     assert.equal(ep("wand/kling-image/long-image-generation").path, "/v1/wand/kling/long-image-generation");
   });
 
-  it("flag 名 = 字段名下划线换连字符；接口内无重复字段；不再有 model 之外的公共参数", () => {
+  it("flag 名 = 字段名下划线换连字符（与运行时 / 全局选项同名的显式改名）；接口内无重复字段与 flag；不再有 model 之外的公共参数", () => {
+    const RENAMED: Record<string, string> = { area: "image-area" };
     for (const e of APIS) {
       const seen = new Set<string>();
+      const flags = new Set<string>();
       for (const p of e.params) {
-        assert.equal(p.flag, p.path.replace(/_/g, "-"), `${e.id} ${p.path}`);
+        const kebab = p.path.replace(/_/g, "-");
+        assert.equal(p.flag, RESERVED_FLAGS.has(kebab) ? RENAMED[p.path] : kebab, `${e.id} ${p.path}`);
+        assert.ok(!RESERVED_FLAGS.has(p.flag), `${e.id} --${p.flag} 与运行时 / 全局选项同名`);
+        assert.ok(!p.flag.startsWith("no-"), `${e.id} --${p.flag} 会被 commander 当作取反开关`);
+        assert.ok(!flags.has(p.flag), `${e.id} 重复 flag --${p.flag}`);
+        flags.add(p.flag);
         assert.ok(!seen.has(p.path), `${e.id} 重复字段 ${p.path}`);
         assert.notEqual(p.path, "model", `${e.id} model 由 --model 统一传`);
         seen.add(p.path);
@@ -94,9 +102,8 @@ describe("注册表完整性", () => {
 
   it("接口字段清单与官方调用指南一致（防漏参 / 防多参）", () => {
     const cases: Array<[string, string[]]> = [
-      ["wand/hunyuan-image/v3-generation", ["prompt", "images", "size", "seed", "footnote", "revise"]],
       ["wand/hunyuan-image/v35-generation", ["messages", "size", "seed", "generate_max_pixels", "resize_max_pixels", "session", "footnote", "use_search_tool"]],
-      ["wand/si-image/generation", ["prompt", "images", "size", "layer_decomposition", "optimize_prompt_options", "output_format", "background", "response_format", "sequential_image_generation", "sequential_image_generation_options", "tools", "watermark"]],
+      ["wand/si-image/generation", ["prompt", "images", "size", "layer_decomposition", "optimize_prompt_options", "output_format", "background", "response_format", "watermark"]],
       ["wand/vega-images/generations", ["prompt", "input", "size"]],
       ["wand/vidu-image/generation", ["prompt", "images", "aspect_ratio", "resolution", "seed", "callback_url"]],
       ["wand/kling-image/generation", ["prompt", "negative_prompt", "image", "image_list", "element_list", "aspect_ratio", "resolution", "n", "watermark_info", "result_type", "series_amount"]],
@@ -111,10 +118,10 @@ describe("注册表完整性", () => {
       ["wand/kling/image-to-video", ["contents", "settings", "options"]],
       ["wand/kling/omni-video", ["contents", "settings", "options"]],
       ["wand/kling/motion-control", ["contents", "settings", "options"]],
-      ["wand/vidu/text-to-video", ["prompt", "style", "duration", "aspect_ratio", "resolution", "movement_amplitude", "bgm", "audio", "audio_type", "seed", "payload", "watermark", "wm_position", "wm_url"]],
-      ["wand/vidu/image-to-video", ["images", "prompt", "audio", "audio_type", "voice_id", "is_rec", "bgm", "duration", "resolution", "movement_amplitude", "seed", "payload", "watermark", "wm_position", "wm_url"]],
-      ["wand/vidu/start-end-to-video", ["images", "prompt", "is_rec", "duration", "resolution", "movement_amplitude", "audio", "bgm", "seed", "payload", "watermark", "wm_position", "wm_url"]],
-      ["wand/vidu/reference-to-video", ["subjects", "images", "videos", "prompt", "auto_subjects", "audio", "audio_type", "duration", "aspect_ratio", "resolution", "movement_amplitude", "bgm", "seed", "payload", "watermark", "wm_position", "wm_url"]],
+      ["wand/vidu/text-to-video", ["prompt", "style", "duration", "aspect_ratio", "resolution", "movement_amplitude", "bgm", "audio", "audio_type", "seed", "payload", "watermark", "wm_url"]],
+      ["wand/vidu/image-to-video", ["images", "prompt", "audio", "audio_type", "voice_id", "is_rec", "bgm", "duration", "resolution", "movement_amplitude", "seed", "payload", "watermark", "wm_url"]],
+      ["wand/vidu/start-end-to-video", ["images", "prompt", "is_rec", "duration", "resolution", "movement_amplitude", "audio", "bgm", "seed", "payload", "watermark", "wm_url"]],
+      ["wand/vidu/reference-to-video", ["subjects", "images", "videos", "prompt", "auto_subjects", "audio", "audio_type", "duration", "aspect_ratio", "resolution", "movement_amplitude", "bgm", "seed", "payload", "watermark", "wm_url"]],
       ["wand/pixverse/text-to-video", ["prompt", "duration", "quality", "aspect_ratio", "camera_movement", "seed", "generate_audio_switch", "generate_multi_clip_switch"]],
       ["wand/pixverse/image-to-video", ["img_id", "img_ids", "prompt", "duration", "quality", "camera_movement", "seed", "generate_audio_switch", "generate_multi_clip_switch"]],
       ["wand/pixverse/start-end-to-video", ["prompt", "first_frame_img", "last_frame_img", "duration", "quality", "seed", "generate_audio_switch"]],
@@ -151,7 +158,7 @@ describe("注册表完整性", () => {
     assert.deepEqual(ep("wand/vidu/start-end-to-video").models, ["vidu-video-q3-turbo", "vidu-video-q3-pro", "vidu-video-q2-pro", "vidu-video-q2-turbo"]);
     assert.ok(!ep("wand/vidu/text-to-video").models.includes("vidu-video-q4-preview"), "q4-preview 只支持图生 / 参考生");
     assert.ok(!apiSupportsModel(ep("wand/vidu/text-to-video"), "vidu-video-q3"));
-    assert.deepEqual(ep("wand/si-image/generation").models, ["seedream-image-v5.5", "seedream-image-v5.0-pro", "seedream-image-v5.0-lite", "seedream-image-v5.0-flash"]);
+    assert.deepEqual(ep("wand/si-image/generation").models, ["seedream-image-v5.5", "seedream-image-v5.0-pro", "seedream-image-v5.0-flash"]);
     assert.deepEqual(ep("wand/minimax-image/generation").models, ["minimax-image-h3", "minimax-image-h3-highspeed"]);
     assert.deepEqual(ep("wand/kling-image/image-generation").models, ["kling-image-v4"]);
     assert.deepEqual(ep("wand/kling-image/long-image-generation").models, ["kling-image-v4-long"]);
@@ -167,7 +174,6 @@ describe("注册表完整性", () => {
 
   it("提示词上限与官方调用指南一致（族内取最大防误伤）", () => {
     const expected: Array<[string, number]> = [
-      ["hy-image-v3", 8192],
       ["seedream-image-v5.0-pro", 600],
       ["minimax-image-h3", 32000],
       ["kling-image-v3", 2500],
@@ -176,7 +182,7 @@ describe("注册表完整性", () => {
       ["pixverse-video-v6.0", 5000],
       ["minimax-video-h3", 7000],
       ["hy-world2-panorama", 600],
-      ["minimax-speech-2.8-hd", 10000],
+      ["minimax-speech-2.8-hd", 9_999],
       ["mureka-music-v9", 2000],
       ["hy-3d-3.1", 1024],
     ];
@@ -207,8 +213,8 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
   });
 
   it("适用模型：模型不支持的字段本地报错", () => {
-    bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", tools: { type: "web_search" } }, /--tools is only supported by seedream-image-v5.0-lite/);
-    ok("wand/si-image/generation", { model: "seedream-image-v5.0-lite", prompt: "p", tools: { type: "web_search" } });
+    bad("api/3d/submit", { model: "hy-3d-express", prompt: "p", face_count: 10000 }, /--face-count is only supported by hy-3d-3\.0 \/ hy-3d-3\.1/);
+    ok("api/3d/submit", { model: "hy-3d-3.1", prompt: "p", face_count: 10000 });
     // transparent 约束：互斥拆图 / 恰好 1 张输入图 / 输出须 png
     bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", background: "transparent", layer_decomposition: true, images: ["https://x/a.png"] }, /mutually exclusive/);
     bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "p", background: "transparent" }, /exactly 1 input image/);
@@ -328,7 +334,8 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok("api/3d/submit", { model: "hy-3d-3.1", prompt: "p", image_url: "https://x/a.jpg", generate_type: "Sketch" });
     bad("wand/hunyuan-video/world2-scene", { model: "hy-world2-scene", prompt: "p", image_url: "https://x/a.jpg" }, /only one of/);
     bad("wand/minimax-tts/sync_clone", { model: "minimax-voice-clone" }, /--audio-url \/ --audio-data \/ --file-id/);
-    bad("wand/asrproxy/sync_transcribe", { model: "wand-asr-v1", input_url: "u", data: "d" }, /only one of/);
+    bad("wand/asrproxy/sync_transcribe", { model: "wand-asr-v1" }, /--input-url \/ --data/);
+    ok("wand/asrproxy/sync_transcribe", { model: "wand-asr-v1", input_url: "u", data: "d" });
     bad("wand/minimax-music/generation", { model: "minimax-music-v3.0" }, /vocal songs require --lyrics/);
   });
 
@@ -374,18 +381,36 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(W, { ...wb, content: [{ type: "text", text: "a".repeat(7500) }] });
     bad(W, { ...wb, content: [{ type: "text", text: "a".repeat(8193) }] }, /content\[\]\.text is 8193 characters/);
     // 素材块不带 text：不受长度校验影响
-    ok(W, { ...wb, content: [{ type: "image_url", image_url: { url: "https://x/a.jpg" } }] });
+    ok(W, { ...wb, content: [{ type: "text", text: "猫" }, { type: "image_url", image_url: { url: "https://x/a.jpg" }, role: "reference_image" }] });
   });
 
-  it("MiniMax H3：图生（首尾帧）与参考生 role 互斥；extra.prompt_expansion_mode 仅 h3-max", () => {
+  it("content 结构：H3 须且仅 1 个非空 text、不可仅音频；WAND 至少 1 个非空 text、素材块 role 与 type 匹配；素材 url 非空", () => {
+    const H = "wand/minimax-video-v2/generation";
+    const hb = { model: "minimax-video-h3", resolution: "768P", duration: 6, ratio: "16:9" };
+    const img = (role: string) => ({ type: "image_url", image_url: { url: "https://x/a.jpg" }, role });
+    bad(H, { ...hb, content: [img("first_frame")] }, /exactly one type=text element \(got 0\)/);
+    bad(H, { ...hb, content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] }, /exactly one type=text element \(got 2\)/);
+    bad(H, { ...hb, content: [{ type: "text", text: "  " }] }, /non-empty text/);
+    bad(H, { ...hb, content: [{ type: "text", text: "猫" }, { type: "image_url", image_url: { url: "" }, role: "first_frame" }] }, /non-empty image_url\.url/);
+    bad(H, { ...hb, content: [{ type: "text", text: "猫" }, { type: "audio_url", audio_url: { url: "https://x/a.mp3" }, role: "reference_audio" }] }, /reference audio alone/);
+    ok(H, { ...hb, content: [{ type: "text", text: "猫" }, img("reference_image"), { type: "audio_url", audio_url: { url: "https://x/a.mp3" }, role: "reference_audio" }] });
+    const W = "wand/vega-videos/tasks";
+    const wb = { model: "wand-vega-video-1.0-lite" };
+    bad(W, { ...wb, content: [img("reference_image")] }, /at least one type=text element/);
+    bad(W, { ...wb, content: [{ type: "text", text: "" }] }, /non-empty text/);
+    bad(W, { ...wb, content: [{ type: "text", text: "猫" }, { type: "image_url", image_url: { url: "https://x/a.jpg" } }] }, /type=image_url elements in --content must set role \(one of: first_frame \/ last_frame \/ reference_image\)/);
+    bad(W, { ...wb, content: [{ type: "text", text: "猫" }, { type: "video_url", video_url: { url: "https://x/v.mp4" }, role: "reference_image" }] }, /type=video_url .* reference_video/);
+    ok(W, { ...wb, content: [{ type: "text", text: "a" }, { type: "text", text: "b" }, img("first_frame"), { type: "video_url", video_url: { url: "https://x/v.mp4" }, role: "reference_video" }] });
+  });
+
+  it("MiniMax H3：图生（首尾帧）与参考生 role 互斥；extra.prompt_expansion_mode 非 h3-max 放行（服务端忽略）", () => {
     const H = "wand/minimax-video-v2/generation";
     const base = { model: "minimax-video-h3", resolution: "768P", duration: 6, ratio: "16:9" };
     const text = { type: "text", text: "猫" };
     ok(H, { ...base, content: [text, { type: "image_url", image_url: { url: "https://x/a.jpg" }, role: "first_frame" }, { type: "image_url", image_url: { url: "https://x/b.jpg" }, role: "last_frame" }] });
     ok(H, { ...base, content: [text, { type: "image_url", image_url: { url: "https://x/a.jpg" }, role: "reference_image" }, { type: "video_url", video_url: { url: "https://x/v.mp4" }, role: "reference_video" }] });
     bad(H, { ...base, content: [text, { type: "image_url", image_url: { url: "https://x/a.jpg" }, role: "first_frame" }, { type: "image_url", image_url: { url: "https://x/b.jpg" }, role: "reference_image" }] }, /mutually exclusive/);
-    // h3 传 prompt_expansion_mode 会被服务端忽略，本地先拦（仅 h3-max 生效）
-    bad(H, { ...base, content: [text], extra: { prompt_expansion_mode: "quality" } }, /prompt_expansion_mode/);
+    ok(H, { ...base, content: [text], extra: { prompt_expansion_mode: "quality" } });
     ok(H, { ...base, model: "minimax-video-h3-max", content: [text], extra: { prompt_expansion_mode: "quality" } });
   });
 
@@ -521,8 +546,8 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(T2V, { model: "kling-video-v2.6", prompt: "p", settings: { audio: "native", resolution: "1080p" } });
     // 提示词：v4 中英加权；V3 ≤3072；其余 ≤2500
     ok(T2V, { model: "kling-video-v4", prompt: "a".repeat(26000) });
-    bad(T2V, { model: "kling-video-v4", prompt: "中".repeat(11001) }, /kling-video-v4 \/ v4-flash length limit/);
-    bad(T2V, { model: "kling-video-v4", prompt: "a".repeat(13000) + "中".repeat(5600) }, /kling-video-v4 \/ v4-flash length limit/);
+    bad(T2V, { model: "kling-video-v4", prompt: "中".repeat(11001) }, /kling-video-v4 length limit: .* ÷ 26000 .* ÷ 11000/);
+    bad(T2V, { model: "kling-video-v4", prompt: "a".repeat(13000) + "中".repeat(5600) }, /kling-video-v4 length limit: .* ÷ 26000 .* ÷ 11000/);
     ok(T2V, { model: "kling-video-v3", prompt: "a".repeat(3072) });
     bad(T2V, { model: "kling-video-v3-turbo", prompt: "a".repeat(2501) }, /2500/);
 
@@ -532,6 +557,13 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     // v4 图生支持中间帧；v4-flash 仅 prompt / first_frame
     ok(I2V, { model: "kling-video-v4", contents: [p, first, { type: "middle_frame", url: "https://x/m.jpg" }, last] });
     ok(I2V, { model: "kling-video-v4-flash", contents: [p, first] });
+    // 图生 dynamic_range 同文生：仅 v4，hdr 需 1080p / 4k
+    ok(I2V, { model: "kling-video-v4", contents: [p, first], settings: { dynamic_range: "hdr", resolution: "4k" } });
+    bad(I2V, { model: "kling-video-v4", contents: [p, first], settings: { dynamic_range: "hdr", resolution: "720p" } }, /hdr requires resolution/);
+    bad(I2V, { model: "kling-video-v3", contents: [p, first], settings: { dynamic_range: "sdr" } }, /settings\.dynamic_range is only supported by kling-video-v4/);
+    // v4 图生单张 ≤30MB（族级 50MB 不适用）
+    bad(I2V, { model: "kling-video-v4", contents: [p, { type: "first_frame", url: "data:image/jpeg;base64," + "A".repeat(40_000_002) }] }, /30MB/);
+    ok(I2V, { model: "kling-video-v3", contents: [p, { type: "first_frame", url: "data:image/jpeg;base64," + "A".repeat(40_000_002) }] });
     bad(I2V, { model: "kling-video-v4-flash", contents: [p, first, last] }, /does not support block type last_frame/);
     // v3-turbo 无尾帧（2026-11 调用指南），element 亦不在其白名单
     bad(I2V, { model: "kling-video-v3-turbo", contents: [p, first, last], settings: { resolution: "1080p" } }, /does not support block type last_frame/);
@@ -541,9 +573,10 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     const voice = (id: string) => ({ type: "voice", voice_id: "vv", id });
     bad(I2V, { model: "kling-video-v2.6", contents: [p, first, voice("1")], settings: { resolution: "1080p" } }, /cannot be off or omitted/);
     ok(I2V, { model: "kling-video-v2.6", contents: [p, first, voice("1")], settings: { audio: "native", resolution: "1080p" } });
-    bad(I2V, { model: "kling-video-v3", contents: [p, first, voice("1"), voice("2"), voice("3")], settings: { audio: "native" } }, /At most 2 blocks of type=voice/);
-    bad(I2V, { model: "kling-video-v3", contents: [p, first, voice("1"), voice("1")], settings: { audio: "native" } }, /Duplicate block id 1/);
-    bad(I2V, { model: "kling-video-v3", contents: [p, first, { type: "voice", voice_id: "vv" }], settings: { audio: "native" } }, /missing the id field/);
+    bad(I2V, { model: "kling-video-v2.6", contents: [p, first, voice("1"), voice("2"), voice("3")], settings: { audio: "native", resolution: "1080p" } }, /At most 2 blocks of type=voice/);
+    bad(I2V, { model: "kling-video-v2.6", contents: [p, first, voice("1"), voice("1")], settings: { audio: "native", resolution: "1080p" } }, /Duplicate block id 1/);
+    bad(I2V, { model: "kling-video-v2.6", contents: [p, first, { type: "voice", voice_id: "vv" }], settings: { audio: "native", resolution: "1080p" } }, /missing the id field/);
+    bad(I2V, { model: "kling-video-v3", contents: [p, first, voice("1")], settings: { audio: "native" } }, /does not support block type voice/);
     bad(I2V, { model: "kling-video-v2.6", contents: [p, first, last], settings: { resolution: "1080p" } }, /720p with first\/last frames/);
     bad(I2V, { model: "kling-video-v2.5-turbo", contents: [p, first, last] }, /1080p with first\/last frames/);
     ok(I2V, { model: "kling-video-v2.5-turbo", contents: [p, first, last], settings: { resolution: "1080p" } });
@@ -605,7 +638,8 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
 
   it("提示词超长按族上限拦截（prompt / text）", () => {
     bad("wand/si-image/generation", { model: "seedream-image-v5.0-pro", prompt: "x".repeat(601) }, /600-character limit/);
-    bad("wand/minimax-tts/sync_tts", { model: "minimax-speech-2.8-hd", text: "x".repeat(10001), voice_setting: { voice_id: "v" } }, /10000-character limit/);
+    bad("wand/minimax-tts/sync_tts", { model: "minimax-speech-2.8-hd", text: "x".repeat(10000), voice_setting: { voice_id: "v" } }, /9999-character limit/);
+    assert.equal(checkBody(ep("wand/minimax-tts/sync_tts"), { model: "minimax-speech-2.8-hd", text: "x".repeat(9999), voice_setting: { voice_id: "v" } }), undefined);
   });
 
   it("seedream v5.5：模型组扩展与 images / fast / auto 约束", () => {
@@ -614,10 +648,9 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(SI, { model: "seedream-image-v5.5", prompt: "p", layer_decomposition: true, background: "auto" });
     ok(SI, { model: "seedream-image-v5.5", prompt: "p", images: imgs(10) });
     bad(SI, { model: "seedream-image-v5.5", prompt: "p", images: imgs(11) }, /At most 10 reference images/);
-    bad(SI, { model: "seedream-image-v5.0-lite", prompt: "p", images: imgs(15) }, /At most 14 reference images/);
     ok(SI, { model: "seedream-image-v5.0-pro", prompt: "p", images: imgs(10) });
     bad(SI, { model: "seedream-image-v5.0-pro", prompt: "p", images: imgs(11) }, /At most 10 reference images/);
-    bad(SI, { model: "seedream-image-v5.0-lite", prompt: "p", optimize_prompt_options: { mode: "fast" } }, /fast is not supported/);
+    bad(SI, { model: "seedream-image-v5.0-flash", prompt: "p", optimize_prompt_options: { mode: "fast" } }, /fast is not supported/);
     bad(SI, { model: "seedream-image-v5.5", prompt: "p", optimize_prompt_options: { mode: "fast" } }, /fast is not supported/);
     ok(SI, { model: "seedream-image-v5.0-pro", prompt: "p", optimize_prompt_options: { mode: "fast" } });
     bad(SI, { model: "seedream-image-v5.0-pro", prompt: "p", background: "auto" }, /v5\.5 only/);
@@ -629,8 +662,8 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x1536" });
     ok(GEN, { model: "minimax-image-h3", prompt: "p", size: "auto", aspect_ratio: "16:9", area: "2K" });
     ok(GEN, { model: "minimax-image-h3-highspeed", prompt: "p", aspect_ratio: "9:16" });
-    bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x1536", aspect_ratio: "16:9" }, /aspect_ratio \/ area cannot be set/);
-    bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x1536", area: "2K" }, /aspect_ratio \/ area cannot be set/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x1536", aspect_ratio: "16:9" }, /aspect_ratio \/ area \(--aspect-ratio \/ --image-area\) cannot be set/);
+    bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x1536", area: "2K" }, /aspect_ratio \/ area \(--aspect-ratio \/ --image-area\) cannot be set/);
     bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "800x800" }, /Invalid size/);
     bad(GEN, { model: "minimax-image-h3", prompt: "p", size: "2720x100" }, /Invalid size/);
     bad(GEN, { model: "minimax-image-h3", prompt: "p", aspect_ratio: "400:1" }, /Invalid aspect_ratio/);
@@ -713,6 +746,7 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     assert.equal(parseResponse(family, { status: "processing", video_url: "" }).state, "running");
     const failed = parseResponse(family, { status: "failed", error_message: "boom" });
     assert.equal(failed.state, "failed");
+    assert.equal(failed.error, "boom");
   });
 });
 
@@ -762,7 +796,7 @@ describe("参数解析（--<flag> 的值）", () => {
     assert.equal(paramUsage(param("wand/si-image/generation", "optimize_prompt_options")), `--optimize-prompt-options '{"mode":…}'`);
     assert.equal(paramUsage(param("wand/minimax-video-v2/generation", "content")), `--content '[{"type":…,"text":…,"image_url":{"url":…},"video_url":{"url":…},"audio_url":{"url":…},"role":…}]'`);
     assert.equal(paramUsage(param("wand/si-image/generation", "background")), "--background <transparent|opaque|auto>");
-    assert.match(paramHelpText(param("wand/si-image/generation", "background")), /仅 seedream-image-v5\.5|seedream-image-v5\.5 .*only/);
+    assert.match(paramHelpText(param("wand/kling-image/generation", "negative_prompt")), /仅 kling-image-v3|kling-image-v3 .*only/);
   });
 });
 
