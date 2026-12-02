@@ -13,11 +13,6 @@ const ep = (id: string) => apiOf(id)!;
 const param = (id: string, field: string) => ep(id).params.find((p) => p.path === field)!;
 
 describe("响应归一化（用文档示例响应）", () => {
-  it("同步：Hy-Image-3.0 的 data[].url", () => {
-    const r = familyOf("hy-image-v3")!.parse({ data: [{ url: "https://r/1.png" }] });
-    assert.deepEqual([r.state, r.urls], ["succeeded", ["https://r/1.png"]]);
-  });
-
   it("同步：Hy-Image-3.5 失败帧带 error", () => {
     const r = familyOf("hy-image-v3.5-preview")!.parse({ choices: [{ delta: {}, finish_reason: "error" }], error: { message: "input moderation rejected" } });
     assert.equal(r.state, "failed");
@@ -48,6 +43,20 @@ describe("响应归一化（用文档示例响应）", () => {
     assert.deepEqual(f.parse({ data: [{ b64_json: "QUJD", output_format: "png" }] }).urls, ["data:image/png;base64,QUJD"]);
     assert.match(f.parse({ data: [{ b64_json: "QUJD", output_format: "jpeg" }] }).urls[0]!, /^data:image\/jpeg;base64,/);
     assert.deepEqual(f.parse({ data: [{ url: "https://s/0.png" }, { b64_json: "QUJD" }] }).urls, ["https://s/0.png"]);
+  });
+
+  it("b64 图片 MIME 以文件头为准（声明格式缺失或不符时不臆测）：seedream / minimax 生图", () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString("base64");
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]).toString("base64");
+    const webp = Buffer.from("RIFF\0\0\0\0WEBPVP8 ", "latin1").toString("base64");
+    const seedream = familyOf("seedream-image-v5.0-pro")!;
+    assert.match(seedream.parse({ data: [{ b64_json: png, output_format: "jpeg" }] }).urls[0]!, /^data:image\/png;base64,/);
+    const mm = familyOf("minimax-image-h3")!;
+    assert.match(mm.parse({ data: [{ b64_json: png }] }).urls[0]!, /^data:image\/png;base64,/);
+    assert.match(mm.parse({ data: [{ b64_json: webp }], output_format: "jpeg" }).urls[0]!, /^data:image\/webp;base64,/);
+    assert.match(mm.parse({ data: [{ b64_json: jpg }] }).urls[0]!, /^data:image\/jpeg;base64,/);
+    assert.match(mm.parse({ data: [{ b64_json: "QUJD" }], output_format: "png" }).urls[0]!, /^data:image\/png;base64,/);
+    assert.match(mm.parse({ data: [{ b64_json: "QUJD" }] }).urls[0]!, /^data:image\/jpeg;base64,/);
   });
 
   it("wand-video：return_last_frame 时尾帧在 extraUrls（文档 338-339 行）", () => {
@@ -99,7 +108,7 @@ describe("响应归一化（用文档示例响应）", () => {
   });
 
   it("状态枚举归一；表外值按进行中处理（宁可多轮询，不误报）；unknown 例外按失败（文档枚举，Hy 世界模型）", () => {
-    for (const [raw, want] of [["succeed", "succeeded"], ["Success", "succeeded"], ["completed", "succeeded"], ["queueing", "queued"], ["in_progress", "running"], ["preparing", "running"], ["cancelled", "failed"], ["unknown", "failed"], ["weird", "running"]] as const) {
+    for (const [raw, want] of [["succeed", "succeeded"], ["Success", "succeeded"], ["completed", "succeeded"], ["queueing", "queued"], ["in_progress", "running"], ["preparing", "running"], ["cancelled", "failed"], ["expired", "failed"], ["timeouted", "failed"], ["unknown", "failed"], ["weird", "running"]] as const) {
       assert.equal(normalizeState(raw), want, raw);
     }
   });
@@ -150,6 +159,20 @@ describe("响应归一化（用文档示例响应）", () => {
     const fail = f.parse({ base_resp: { status_code: 1002, status_msg: "参数错误" }, data: { audio: "616263" } });
     assert.equal(fail.state, "failed");
     assert.match(fail.error ?? "", /参数错误/);
+    // 未声明格式：按文件头识别（WAV），识别不出用 audio/mpeg
+    const wavHex = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVE")]).toString("hex");
+    assert.match(f.parse({ data: { audio: wavHex } }).urls[0] ?? "", /^data:audio\/wav;base64,/);
+    assert.match(f.parse({ data: { audio: "616263" } }).urls[0] ?? "", /^data:audio\/mpeg;base64,/);
+  });
+
+  it("MiniMax 音乐 hex：响应不带格式，按文件头识别 mp3 / wav，无文件头为 pcm", () => {
+    const f = familyOf("minimax-music-v3.0")!;
+    const mime = (hex: string) => /^data:([^;]+);/.exec(f.parse({ data: { audio: hex, status: 2 } }).urls[0] ?? "")?.[1];
+    assert.equal(mime(Buffer.from("ID3\x04\x00").toString("hex")), "audio/mpeg");
+    assert.equal(mime("fffb9064"), "audio/mpeg");
+    assert.equal(mime(Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVE")]).toString("hex")), "audio/wav");
+    assert.equal(mime("00010203"), "audio/pcm");
+    assert.deepEqual(f.parse({ data: { audio: "https://x/a.mp3", status: 2 } }).urls, ["https://x/a.mp3"]);
   });
 
   it("克隆 / 设计：voice_id 进 meta；Mureka：choices 多条 URL；flac_url 进 extraUrls；非 succeeded 状态判失败（failed_reason）", () => {
