@@ -200,7 +200,7 @@ thcli +gen wand/hunyuan-video/world2-scene \
 ### 2.4 语音与音乐（11 个接口）
 
 ```bash
-# 语音识别·同步直转：本地音频走 --data（与 --input-url 至少传一个，同时传以 data 为准）
+# 语音识别·同步直转：本地音频走 --data（与 --input-url 至少传一个；同时传以 data 为准，只发送 data 并提示忽略 --input-url）
 thcli +gen wand/asrproxy/sync_transcribe \
   --model hy-asr-3.0-preview \
   --data ./meeting.mp3 --source zh
