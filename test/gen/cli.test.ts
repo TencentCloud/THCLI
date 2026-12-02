@@ -112,6 +112,13 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
     for (const src of ["zh", "en"]) {
       assert.equal(body(["wand/asrproxy/sync_transcribe", "--model", "wand-asr-v1", "--input-url", "https://x/a.wav", "--source", src])["source"], src);
     }
+    // ASR 同传：以 data 为准——请求体只带 data，并明确提示已忽略 input_url（--json 预演带 Notice 字段）
+    const both = run(["wand/asrproxy/sync_transcribe", "--model", "hy-asr-3.0-preview", "--input-url", "https://x/a.wav", "--data", mp3]);
+    assert.equal(both.code, 0, both.out);
+    const bothJson = JSON.parse(both.out) as { Body: Record<string, unknown>; Notice?: string };
+    assert.deepEqual(Object.keys(bothJson.Body).sort(), ["data", "model"]);
+    assert.match(bothJson.Notice ?? "", /--data wins/);
+    assert.deepEqual(Object.keys(body(["wand/asrproxy/sync_transcribe", "--model", "hy-asr-3.0-preview", "--input-url", "https://x/a.wav"])).sort(), ["input_url", "model"]);
 
     // Seedream：tiff / heic / heif 本地文件编码（IMAGE_MIME 补齐前会被误拒为不支持格式）
     for (const [ext, mime] of [["tiff", "image/tiff"], ["heic", "image/heic"], ["heif", "image/heif"]] as const) {
@@ -177,7 +184,7 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
     assert.match(run(["tenlai/asrproxy/create_rec_task", "--input-url", "https://x/a.mp3", "--data", wavFile]).out, /accepts only one of/);
   });
 
-  it("MiniMax 文档更新：sync_tts --stream 进请求体且流式不注入 url 默认（SSE 仅支持 hex）；sync_clone --file-id 与至少传一个校验", () => {
+  it("MiniMax 文档更新：sync_tts --stream 进请求体且流式不注入 url 默认（SSE 仅支持 hex）；sync_clone --file-id 与三选一校验", () => {
     const base = ["wand/minimax-tts/sync_tts", "--model", "minimax-speech-2.8-hd", "--text", "hi", "--voice-setting", '{"voice_id":"male-qn-qingse"}'];
     // stream=true：不注入 output_format（上游流式仅支持 hex 分段，url 会被拒 400）
     assert.deepEqual(body([...base, "--stream", "true"]), { model: "minimax-speech-2.8-hd", text: "hi", voice_setting: { voice_id: "male-qn-qingse" }, stream: true });
@@ -189,8 +196,12 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
       output_format: "url",
       file_id: 123,
     });
-    // 文档更新：audio_url / audio_data / file_id 至少传一个（原来是前两者二选一）
+    // audio_url / audio_data / file_id 三选一：全缺报需要传，多传报只能传一个
     assert.match(run(["wand/minimax-tts/sync_clone", "--model", "minimax-voice-clone"]).out, /requires one of/);
+    assert.match(
+      run(["wand/minimax-tts/sync_clone", "--model", "minimax-voice-clone", "--audio-url", "https://x/a.wav", "--audio-data", "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="]).out,
+      /only one of/,
+    );
   });
 
   it("parseSseBody：data: JSON 分段 hex 顺序拼接 + [DONE] + 末段 usage 保留；请求体 format 回填；非 SSE 不误判", () => {
