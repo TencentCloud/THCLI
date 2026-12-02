@@ -160,12 +160,17 @@ export function classifyInput(raw: string): ChatInput {
   throw unsupported(ext);
 }
 
+/** Base64 载荷 → data URL */
+export function dataUrlOf(mime: string, base64: string): string {
+  return `data:${mime};base64,${base64}`;
+}
+
 /** 本地文件 → data URL；URL 原样返回 */
 function urlOf(input: ChatInput): string {
   if (input.origin === "url") {
     return input.ref;
   }
-  return `data:${input.mime};base64,${fs.readFileSync(input.ref).toString("base64")}`;
+  return dataUrlOf(input.mime ?? "application/octet-stream", fs.readFileSync(input.ref).toString("base64"));
 }
 
 /** Base64 编码后的体积估算（4/3 膨胀），用于本地预检 */
