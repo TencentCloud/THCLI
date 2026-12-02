@@ -16,15 +16,12 @@ import {
   isRequired,
   type MediaKind,
   type MediaSpec,
-  paramCliUsage,
+  paramUsage,
   type ParamField,
   type ParamSpec,
-  RESERVED_FLAGS,
 } from "../../src/core/gen-registry.js";
 
-/** 保留 flag（与运行时选项同名）的传值写法：--param <flag>=<值> */
-const flagArg = (p: ParamSpec, value: string): string =>
-  RESERVED_FLAGS.has(p.flag) ? `--param ${p.flag}=${value}` : `--${p.flag} ${value}`;
+const flagArg = (p: ParamSpec, value: string): string => `--${p.flag} ${value}`;
 
 const OUT = path.join(process.cwd(), "test", "gen", "catalog.md");
 const KIND_TITLE: Record<MediaKind, string> = { image: "图像", video: "视频", "3d": "3D", audio: "语音" };
@@ -146,13 +143,11 @@ const EXCLUSIVE: Record<string, string[][]> = {
   "wand/hunyuan-video/generation": [["prompt", "image", "image-url"]],
   "api/3d/submit": [["prompt", "image-base64", "image-url"]],
   "wand/hunyuan-video/world2-scene": [["prompt", "image-url"]],
-  "wand/asrproxy/sync_transcribe": [["input-url", "data"]],
   "wand/minimax-tts/sync_clone": [["audio-url", "audio-data"]],
   "wand/vidu/reference-to-video": [["images", "subjects", "videos"]],
 };
 
-/** 用例目录里的 flag 标签：保留 flag 显示为 --param 形式 */
-const flagLabel = (p: ParamSpec): string => (RESERVED_FLAGS.has(p.flag) ? `--param ${p.flag}` : `--${p.flag}`);
+const flagLabel = (p: ParamSpec): string => `--${p.flag}`;
 
 function rowsOf(e: ApiRef, prefix: string): string[] {
   const model = e.models[0]!;
@@ -169,7 +164,7 @@ function rowsOf(e: ApiRef, prefix: string): string[] {
   }
   for (const p of e.params) {
     if (isRequired(p, model)) {
-      const call = baseArgs(e, model).filter((a) => !a.startsWith(RESERVED_FLAGS.has(p.flag) ? `--param ${p.flag}=` : `--${p.flag} `)).join(" ");
+      const call = baseArgs(e, model).filter((a) => !a.startsWith(`--${p.flag} `)).join(" ");
       rows.push(`| ${id()} | 缺 ${flagLabel(p)} | \`${call}\` | 必填校验 | 本地报「${flagLabel(p)} 必填」 |`);
     }
   }
@@ -276,7 +271,7 @@ function skillSection(e: ApiRef): string[] {
   lines.push(`模型：${e.models.map((m) => `\`${m}\``).join("、")}（${e.sync ? "同步" : "异步"}）`);
   if (e.modelNote) lines.push("", `> ${e.modelNote.zh}`);
   lines.push("", "| 参数 | 说明 | 约束 |", "|---|---|---|");
-  for (const p of e.params) lines.push(`| \`${esc(paramCliUsage(p))}\` | ${esc(p.desc.zh)} | ${esc(noteOf(p))} |`);
+  for (const p of e.params) lines.push(`| \`${esc(paramUsage(p))}\` | ${esc(p.desc.zh)} | ${esc(noteOf(p))} |`);
   return [...lines, ""];
 }
 
