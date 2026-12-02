@@ -31,6 +31,15 @@ describe("本地任务记录", () => {
     );
   });
 
+  it("记录提交时的 Key 别名，状态更新后仍保留；临时 Key 提交的记录没有别名", () => {
+    const file = tmpFile();
+    recordSubmitted({ ...base, taskId: "a1", alias: "work", prompt: "x", createdAt: "2026-10-02T08:00:00.000Z" }, file);
+    recordSubmitted({ ...base, taskId: "a0", prompt: "y", createdAt: "2026-10-01T08:00:00.000Z" }, file);
+    recordState("a1", "succeeded", new Date("2026-10-02T08:01:00Z"), undefined, file);
+    assert.equal(findTask("a1", file)!.alias, "work");
+    assert.equal(findTask("a0", file)!.alias, undefined);
+  });
+
   it("记录提交时的接口 ID，状态更新后仍保留；早期记录没有接口字段", () => {
     const file = tmpFile();
     recordSubmitted({ ...base, taskId: "e1", api: "wand/vidu/text-to-video", prompt: "x", createdAt: "2026-10-02T08:00:00.000Z" }, file);
