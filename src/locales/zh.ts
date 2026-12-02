@@ -1061,6 +1061,7 @@ export const ZH: Messages = {
   "gen.check.tooLong": "--{key} 共 {len} 字符，超过 {model} 的 {max} 字符上限",
   "gen.check.needOne": "{what} 需要传 {flags} 之一",
   "gen.check.onlyOne": "{what} 只能传 {flags} 之一",
+  "gen.check.dataWins": "提示：--input-url 与 --data 同时传时以 --data 为准，本次请求已忽略 --input-url",
   "gen.rule.klingImage.negativePrompt": "negative_prompt 仅文生图支持（不能与 --image 同传）",
   "gen.rule.klingImage.autoRatio": "aspect_ratio=auto 仅 kling-image-o1 / kling-image-v3-omni 在传 --image-list 时支持",
   "gen.rule.klingImage.res4k": "resolution=4k 仅 kling-image-v3-omni 支持",
