@@ -7,26 +7,54 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.0.3] - 2026-12-01
 
 ### 生成
 
+- **新增接口（现共 42 个，1.0.2 为 33 个）**：HiDream 文生图 / 自然语言改图 `wand/hidream-image/images/generations|edits`（同步）；MiniMax 生图 / 改图 `wand/minimax-image/generation|edits`（`minimax-image-h3` / `-highspeed`）；Kling 生图 v4 `wand/kling-image/image-generation`（`kling-image-v4`，单图 / 组图）与长图 `wand/kling-image/long-image-generation`（`kling-image-v4-long`，电商详情页 / 网页设计），提交路径为 `/v1/wand/kling/image-generation|long-image-generation`；WAND 白模视频 `wand/videos/previs`（`wand-vega-previs-1.0-pro|flash|lite`，产出视频，pro / flash 另附 Blender 工程与预演描述）；另有下文的 Mureka 三接口与 Tenlai 异步语音识别。
+- **新增模型**：`kling-video-v4`（文生 / 图生 / 全能，支持 4K 与 `settings.dynamic_range` HDR）、`kling-video-v4-flash`、`seedream-image-v5.5`、`minimax-video-h3-highspeed` / `minimax-video-h3-lite`、`pixverse-video-v6.0-max`（仅文生 / 图生）。
 - **`+gen wand/vega-videos/tasks`（WAND 视频）`content` 素材放宽**：`image_url` / `audio_url` 支持本地文件，自动编码为 data URL（实测上游接受：image 出片、audio 解码并校验时长 2000~15000 ms）；`video_url` 实测被上游明确拒绝（400："video_url does not support inline base64; use a public URL"），维持仅公网 URL；裸 Base64（无 `data:` 前缀）提交即 400。
 - **Kling v4 参考视频放开本地文件**：`feature_video` 等视频素材支持本地 mp4/mov（≤75MB，自动编码为 data URL）；URL 视频 ≤300MB 由服务端校验（移除原「视频仅 URL」本地拦截）。
-- **Mureka 音乐三能力拆分**：`wand/mureka-music` 按接口区分——`generation` 歌词成曲（`--lyrics` 必填、风格提示词 ≤1024）、`easy-generation` 提示词成曲（`--prompt` 必填 ≤2000，`--styles` 13 风格枚举挪到此接口）、`instrumental-generation` 纯音乐（`--prompt` 必填 ≤1024）。`--n` 默认 2 且**按首计费**，只需 1 首务必显式 `--n 1`。
+- **Mureka 音乐三能力拆分**：`wand/mureka-music` 按接口区分——`generation` 歌词成曲（`--lyrics` 必填、风格提示词 ≤1024）、`easy-generation` 提示词成曲（`--prompt` 必填 ≤2000，`--styles` 13 风格枚举挪到此接口）、`instrumental-generation` 纯音乐（`--prompt` 必填 ≤1024）。`--n` 取值 1~3、默认 1，**按生成首数计费**。
 - **Tenlai 异步语音识别**：`tenlai/asrproxy/create_rec_task`（`tenlai-asr-v1.0`），`--input-url` 与 `--data`（本地音频转 Base64）二选一；任务 ID 为数字、查询走 POST body（与 `wand/asrproxy` 的 GET 不同），转写正文与音频时长进结果元数据。
 - **MiniMax TTS 流式合成 `--stream`**：SSE 分段响应由 CLI 拼接为完整音频文件（建议输入超过 5000 字符时开启）；流式仅支持 hex 输出，`--output-format url` 与 `--stream` 同用本地拦；末段缺 `audio_format` 时按请求体 `audio_setting.format` 回填保证 MIME 正确。接口参数默认值支持函数形式（如 `stream=true` 时不再注入 `output_format=url`）。
-- **MiniMax 声音复刻补 `--file-id` 通道**：`--audio-url` / `--audio-data` / `--file-id` 三选一（文件上传接口获取的 ID）。
+- **MiniMax 声音复刻补 `--file-id` 通道**：`--audio-url` / `--audio-data` / `--file-id` 至少传一个（`--file-id` 为文件上传接口获取的 ID）。
+- **MiniMax 生图面积档位改用 `--image-area`**：`wand/minimax-image/generation|edits` 的请求体字段 `area` 与 Key 地域 `--area` 同名，原先只能经 `--param area=…` 传值；现挂专属 flag `--image-area <1K|2K|4K>`（请求体字段仍为 `area`），`--area` 只表示 Key 地域。注册表测试保证接口字段 flag 不再与运行时 / 全局选项同名。
+- **下线混元生图 v3**：`hy-image-v3` 已从平台下线，移除接口 `wand/hunyuan-image/v3-generation`；混元生图请用 `wand/hunyuan-image/v35-generation`（`hy-image-v3.5-preview`）。
+- **下线 Seedream 5.0 Lite**：`seedream-image-v5.0-lite` 已从平台下线，`wand/si-image/generation` 移除该模型及其专属字段 `--sequential-image-generation` / `--sequential-image-generation-options`（组图）与 `--tools`（联网搜索）；参考图上限统一为 10 张。组图可改用 `kling-image-v4`（`settings.result_type=series`）或 `kling-image-v3-omni`（`--result-type series`）。
 
 ### 修复
 
 - **`+gen wand/asrproxy/sync_transcribe` 的 `data` 补大小上限**：≤75MB（原实现无任何限制）；`input_url` 描述补 ≤100MB / ≤30 分钟。
-- **`kling-video-v3-turbo` 图生视频允许尾帧**：素材白名单补 `last_frame`（TokenPlan 表格最终版 9-23）。
+- **Kling 图生视频素材按模型白名单校验（对齐调用指南）**：`kling-video-v3-turbo` 仅首帧（尾帧 / element 本地拦截），element 仅 V3、voice 仅 V2.6。
 - **Vidu `subjects[].videos` 仅 q2-pro**：非 q2-pro 模型本地先拦。
-- **Vidu 接口覆盖对齐表格**：`q3`/`q2` 补图生与首尾帧接口、`q2-turbo` 补多图参考生视频。
 - **`IMAGE_MIME` 补 tiff/tif/heic/heif 映射**：Seedream 本地 tiff/heic/heif 文件原被误拒（白名单声明了格式但 MIME 表缺条目）。
 - **world2-panorama 参数改名 `images[]` → `image_url`**（单值、仅 URL；对齐 TokenPlan 表格与 world2-scene 姊妹接口）。
 - **WAND_IMAGE（vega 生图）`input` 描述补 0~10 张上限**（原为全库唯一未写张数的参考图参数）。
+- **任务状态补 `expired` / `timeouted` 终态**：MiniMax H3 任务过期（`task.status=expired`）原按未知状态当作 running 一直轮询到超时，现归为 failed。
+- **MiniMax H3 / WAND 生视频 `content` 结构本地校验**：H3 须且仅 1 个非空 text、多模态参考生不可仅输入音频；WAND 至少 1 个非空 text、`image_url` / `video_url` / `audio_url` 元素须带与类型匹配的 `role`；两者素材元素的 `<type>.url` 不可为空（原先均到上游才 400）。
+- **MiniMax 同步语音合成 `text` 上限对齐文档「< 10000」**：恰好 10000 字符原被本地放行，现上限 9999。
+- **b64_json 图片结果按文件头识别格式并以正确扩展名落盘**：MiniMax 生图 / Seedream 的 `data:image/*` 结果 MIME 以实际字节为准（响应未带或误带 `output_format` 时不再臆测），`--output` 落盘由 `.bin` 改为 `.png` / `.jpg` / `.webp` / `.gif`。
+- **超时 / 中断指引里的重试命令不再回显明文凭证**：`--api-key` / `--secret-id` / `--secret-key`（含 `=` 写法）的值替换为 `<API_KEY>` 等占位符；含 shell 元字符的参数一并加引号。
+- **`+gen` 识别接口 ID 时跳过选项值**：`thcli +gen --model X <接口> --prompt …` 原把 `X` 当接口 ID，导致接口字段 flag 未挂载、报「--prompt 必填」。
+- **`--retry 0` 可用**：帮助写明 0 = 不重试，但原校验要求正数；现收非负整数，且 `--dry-run` 下同样校验。
+- **收 Base64 的媒体字段遇到不存在的本地路径本地拦截**：如 `--images '["./typo.png"]'` 原被当字符串原样发给上游，现提示文件不存在（URL / 裸 Base64 不受影响）。
+- **`--json` / `--lang` 等全局选项可写在 `+gen <接口>` 之后**：原报 unknown option（全局选项此前只补到叶子命令，`+gen` 主命令带子命令而漏挂）。
+- **提交失败指引不再一律断言「未提交」**：只有连接建立前失败（DNS / 拒绝连接 / 不可达 / TLS 证书）才提示可安全重试；同步接口超时或连接中断改为提示「可能已生成并计费」，异步接口提示先 `+gen tasks` 确认；`resource create` 同理提示可能产生重复资源。响应体读到一半断开也归入网络错误。
+- **内联数据结果不再丢失**：未指定 `--output` 时，data URL 结果（hex 音频 / b64 图片）自动存到 `./thcli-output/` 并提示；「链接约 12 小时失效」提示只在存在未下载的远程地址时出现。
+- **下载失败不影响任务记录**：终态先写入本地记录再下载；下载失败时报错附结果地址与可复制的重下命令。
+- **任务记录补 Key 别名与 contents 类提示词**：`--alias` 记入 `gen-tasks.jsonl`，`+gen status` / `+gen tasks` 未显式给 `--alias` 时沿用提交时的别名（`--api-key` 临时 Key 不记）；`contents` / `content` / `messages` 接口的提示词取文本块，不再为空；`tasks --json` 增加 `Alias`。
+- **`+gen status --output` 不带 `--wait` 且任务未结束时提示**：原静默忽略；现说明未下载并给出 `--wait --output` 命令。
+- **`+gen tasks` 刷新单次查询超时 20 秒**：原沿用 30 分钟宽超时，某个地域网络不通会把列表卡住。
+- **Kling 图生视频补 `settings.dynamic_range`**：v4 的 HDR 原被本地报「未知字段」（文生 / 全能已支持）；同时补 v4 图片单张 ≤30MB 本地校验（原按族级 50MB 放行）。
+- **MiniMax H3 `extra.prompt_expansion_mode` 非 h3-max 不再本地拦截**：调用指南写明其他模型传入会被忽略。
+- **白模视频失败原因读取 `error_message`**：原任务失败只显示通用文案。
+- **同步语音识别 `--input-url` 与 `--data` 可同时传**：调用指南写明同时传以 `data` 为准，原本地报「只能传一个」；两者仍须至少传一个。
+- **语音识别 `--source` 改收 `zh` / `en` 等语种代码**：原本地只放行 WAND 语言表里的地区代码（`zh-CN` / `en-US` …），调用指南写法 `zh` 被拦；实测 `wand-asr-v1` 传 `zh-CN` / `en-US` 上游报 502001，`zh` / `en` 两个模型均可用。现不再本地限定取值。
+- **hex 音频结果在未声明格式时按文件头识别**：MiniMax 音乐响应不带格式，`audio_setting.format=wav` / `pcm` 的结果原被存成 `.mp3`；复刻 / 设计的试听音频同样受益。
+- **移除 Vidu `--wm-position`**：调用指南写明 TokenHub 不支持该参数。
+- **移除混元生视频的 8192 字符提示词本地上限**：调用指南未给出该上限。
+
 ## [1.0.2] - 2026-10-28
 
 ### 新增
