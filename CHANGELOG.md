@@ -18,7 +18,7 @@
 - **Mureka 音乐三能力拆分**：`wand/mureka-music` 按接口区分——`generation` 歌词成曲（`--lyrics` 必填、风格提示词 ≤1024）、`easy-generation` 提示词成曲（`--prompt` 必填 ≤2000，`--styles` 13 风格枚举挪到此接口）、`instrumental-generation` 纯音乐（`--prompt` 必填 ≤1024）。`--n` 取值 1~3、默认 1，**按生成首数计费**。
 - **Tenlai 异步语音识别**：`tenlai/asrproxy/create_rec_task`（`tenlai-asr-v1.0`），`--input-url` 与 `--data`（本地音频转 Base64）二选一；任务 ID 为数字、查询走 POST body（与 `wand/asrproxy` 的 GET 不同），转写正文与音频时长进结果元数据。
 - **MiniMax TTS 流式合成 `--stream`**：SSE 分段响应由 CLI 拼接为完整音频文件（建议输入超过 5000 字符时开启）；流式仅支持 hex 输出，`--output-format url` 与 `--stream` 同用本地拦；末段缺 `audio_format` 时按请求体 `audio_setting.format` 回填保证 MIME 正确。接口参数默认值支持函数形式（如 `stream=true` 时不再注入 `output_format=url`）。
-- **MiniMax 声音复刻补 `--file-id` 通道**：`--audio-url` / `--audio-data` / `--file-id` 至少传一个（`--file-id` 为文件上传接口获取的 ID）。
+- **MiniMax 声音复刻补 `--file-id` 通道**：`--audio-url` / `--audio-data` / `--file-id` 三选一（`--file-id` 为文件上传接口获取的 ID）。（修复：三者同传原先会同时外发到复刻接口，现恢复本地互斥校验。）
 - **MiniMax 生图面积档位改用 `--image-area`**：`wand/minimax-image/generation|edits` 的请求体字段 `area` 与 Key 地域 `--area` 同名，原先只能经 `--param area=…` 传值；现挂专属 flag `--image-area <1K|2K|4K>`（请求体字段仍为 `area`），`--area` 只表示 Key 地域。注册表测试保证接口字段 flag 不再与运行时 / 全局选项同名。
 - **下线混元生图 v3**：`hy-image-v3` 已从平台下线，移除接口 `wand/hunyuan-image/v3-generation`；混元生图请用 `wand/hunyuan-image/v35-generation`（`hy-image-v3.5-preview`）。
 - **下线 Seedream 5.0 Lite**：`seedream-image-v5.0-lite` 已从平台下线，`wand/si-image/generation` 移除该模型及其专属字段 `--sequential-image-generation` / `--sequential-image-generation-options`（组图）与 `--tools`（联网搜索）；参考图上限统一为 10 张。组图可改用 `kling-image-v4`（`settings.result_type=series`）或 `kling-image-v3-omni`（`--result-type series`）。
@@ -49,7 +49,7 @@
 - **Kling 图生视频补 `settings.dynamic_range`**：v4 的 HDR 原被本地报「未知字段」（文生 / 全能已支持）；同时补 v4 图片单张 ≤30MB 本地校验（原按族级 50MB 放行）。
 - **MiniMax H3 `extra.prompt_expansion_mode` 非 h3-max 不再本地拦截**：调用指南写明其他模型传入会被忽略。
 - **白模视频失败原因读取 `error_message`**：原任务失败只显示通用文案。
-- **同步语音识别 `--input-url` 与 `--data` 可同时传**：调用指南写明同时传以 `data` 为准，原本地报「只能传一个」；两者仍须至少传一个。
+- **同步语音识别 `--input-url` 与 `--data` 可同时传**：调用指南写明同时传以 `data` 为准，原本地报「只能传一个」；两者仍须至少传一个。同传时请求体只保留 `data`（不再把 `input_url` 一并发出去），并打印「以 --data 为准、已忽略 --input-url」提示；`--json --dry-run` 的输出带 `Notice` 字段。
 - **语音识别 `--source` 改收 `zh` / `en` 等语种代码**：原本地只放行 WAND 语言表里的地区代码（`zh-CN` / `en-US` …），调用指南写法 `zh` 被拦；实测 `wand-asr-v1` 传 `zh-CN` / `en-US` 上游报 502001，`zh` / `en` 两个模型均可用。现不再本地限定取值。
 - **hex 音频结果在未声明格式时按文件头识别**：MiniMax 音乐响应不带格式，`audio_setting.format=wav` / `pcm` 的结果原被存成 `.mp3`；复刻 / 设计的试听音频同样受益。
 - **移除 Vidu `--wm-position`**：调用指南写明 TokenHub 不支持该参数。
