@@ -1,6 +1,6 @@
 # THCLI-AIGC `+gen` / `doctor` 使用指南
 
-适用版本：**1.0.2+（含未发布改动）**（38 个生成接口：图像 8 / 视频 16 / 3D 3 / 语音音频 11）
+适用版本：**1.0.3+**（42 个生成接口：图像 11 / 视频 17 / 3D 3 / 语音音频 11）
 
 通用约定：
 
@@ -14,7 +14,7 @@
 ## 1. 接口发现与帮助
 
 ```bash
-# 列出全部 38 个接口（接口 ID / 类别 / 模型 / 同步异步 / 参数数）
+# 列出全部 42 个接口（接口 ID / 类别 / 模型 / 同步异步 / 参数数）
 thcli +gen apis
 
 # 查看单个接口的完整用法、路径、参数说明与模型差异
@@ -31,25 +31,15 @@ thcli +gen --help
 
 ## 2. 生成用例
 
-### 2.1 图像（8 个接口）
+### 2.1 图像（11 个接口）
 
 ```bash
-# 混元生图 v3：文生图（同步，提交即返回）
-thcli +gen wand/hunyuan-image/v3-generation \
-  --model hy-image-v3 \
-  --prompt "一只橘猫在窗台晒太阳" \
-  --size 1024x1024 --seed 42 --output ./out
-
-# 混元生图 v3：本地参考图（数组字段可直接给单个值）
-thcli +gen wand/hunyuan-image/v3-generation \
-  --model hy-image-v3 --images ./ref.png --prompt "换成雪景"
-
 # 混元生图 v3.5：多轮会话编辑（Chat/Messages 协议）
 thcli +gen wand/hunyuan-image/v35-generation \
   --model hy-image-v3.5-preview \
   --messages '[{"role":"user","content":[{"type":"text","text":"把背景换成星空"},{"type":"image_url","image_url":{"url":"./ref.png"}}]}]'
 
-# Seedream：图层拆分（仅 pro / flash）
+# Seedream：图层拆分
 thcli +gen wand/si-image/generation \
   --model seedream-image-v5.0-pro \
   --prompt "赛博朋克城市夜景海报" \
@@ -79,9 +69,42 @@ thcli +gen wand/hidream-image/images/edits \
   --model hidream-image-o1-1.5-edit \
   --prompt "换成红色连衣裙，背景改为海边日落" \
   --images '["https://example.com/model.png"]'
+
+# WAND 生图（vega）：文生图；参考图走 --input（0~10 张，URL 或本地文件）
+thcli +gen wand/vega-images/generations \
+  --model wand-vega-image-pro \
+  --prompt "极简风格的咖啡杯产品图" --size 1024x1024
+
+# Vidu 生图：参考图 0~7 张（--images），分辨率 1080p / 2K / 4K
+thcli +gen wand/vidu-image/generation \
+  --model vidu-image-q2 \
+  --prompt "水彩风格的山间小屋" --aspect-ratio 4:3 --resolution 2K
+
+# MiniMax 生图：宽高比 + 面积档位（--image-area 对应请求体 area；--area 是 Key 地域）
+thcli +gen wand/minimax-image/generation \
+  --model minimax-image-h3 \
+  --prompt "雨后的城市街角，胶片质感" --aspect-ratio 3:2 --image-area 2K
+
+# MiniMax 改图：参考图 1~16 张（元素为 {"image_url": URL 或本地文件}）
+thcli +gen wand/minimax-image/edits \
+  --model minimax-image-h3 \
+  --images '[{"image_url":"https://example.com/room.png"}]' \
+  --prompt "把墙面刷成浅绿色"
+
+# Kling 生图 v4：组图（contents 须含 type=prompt；refer_image 与 element 合计 ≤10）
+thcli +gen wand/kling-image/image-generation \
+  --model kling-image-v4 \
+  --contents '[{"type":"prompt","text":"同一只柴犬的四格表情包"},{"type":"refer_image","url":"https://example.com/dog.png"}]' \
+  --settings '{"result_type":"series","series_amount":4,"resolution":"2k"}'
+
+# Kling 长图 v4-long：电商详情页（skill=ecommerce 用 refer_image 传 1~3 张商品图；webpage 用 style_refer_image / subject_refer_image）
+thcli +gen wand/kling-image/long-image-generation \
+  --model kling-image-v4-long \
+  --contents '[{"type":"prompt","text":"无线耳机电商详情页，突出降噪与续航"},{"type":"refer_image","url":"https://example.com/earbuds.png"}]' \
+  --settings '{"skill":"ecommerce"}'
 ```
 
-### 2.2 视频（16 个接口）
+### 2.2 视频（17 个接口）
 
 ```bash
 # 混元视频：文生（aspect_ratio 仅文生）
@@ -105,6 +128,12 @@ thcli +gen wand/kling/image-to-video \
   --model kling-video-v3 \
   --contents '[{"type":"first_frame","url":"./first.png"},{"type":"prompt","text":"少女回头微笑"},{"type":"element","element_id":"el-xxxx"}]' \
   --settings '{"duration":10}'
+
+# Kling 图生视频 v4：4K HDR（dynamic_range=hdr 需 resolution 显式为 1080p 或 4k）
+thcli +gen wand/kling/image-to-video \
+  --model kling-video-v4 \
+  --contents '[{"type":"prompt","text":"花朵缓缓绽放"},{"type":"first_frame","url":"https://example.com/bud.png"}]' \
+  --settings '{"resolution":"4k","dynamic_range":"hdr"}'
 
 # Kling 全能编辑（omni）：换背景（无首帧时 settings.aspect_ratio 必填）
 thcli +gen wand/kling/omni-video \
@@ -136,10 +165,16 @@ thcli +gen wand/minimax-video-v2/generation \
   --content '[{"type":"text","text":"海浪拍打礁石，慢镜头"}]' \
   --resolution 2K --duration 8 --ratio 16:9
 
-# WAND 视频：本地图片/音频自动编码为 data URL（Unreleased 实测放宽，音频须 2~15 秒）；视频素材仅公网 URL（上游明确拒绝内联 base64）。1.0.2 及之前版本需先转公网 URL
+# WAND 视频：本地图片/音频自动编码为 data URL（1.0.3 起，音频须 2~15 秒）；视频素材仅公网 URL（上游明确拒绝内联 base64）。1.0.2 及之前版本需先转公网 URL
 thcli +gen wand/vega-videos/tasks \
   --model wand-vega-video-1.0-lite \
   --content '[{"type":"text","text":"猫伸懒腰"},{"type":"image_url","image_url":{"url":"./cat.jpg"},"role":"first_frame"}]'
+
+# WAND 白模视频（previs）：pro / flash 产出视频 + Blender 工程 + 预演描述，lite 仅视频；素材仅公网 URL
+thcli +gen wand/videos/previs \
+  --model wand-vega-previs-1.0-pro \
+  --contents '[{"type":"text","text":"两个角色在客厅里对峙，镜头从远景推到近景"}]' \
+  --settings '{"aspect_ratio":"16:9"}' --output ./out
 ```
 
 ### 2.3 3D 与世界模型（3 个接口）
@@ -165,7 +200,7 @@ thcli +gen wand/hunyuan-video/world2-scene \
 ### 2.4 语音与音乐（11 个接口）
 
 ```bash
-# 语音识别·同步直转：本地音频走 --data（与 --input-url 二选一）
+# 语音识别·同步直转：本地音频走 --data（与 --input-url 至少传一个，同时传以 data 为准）
 thcli +gen wand/asrproxy/sync_transcribe \
   --model hy-asr-3.0-preview \
   --data ./meeting.mp3 --source zh
@@ -190,7 +225,7 @@ thcli +gen wand/minimax-tts/sync_tts \
   --audio-setting '{"format":"mp3","sample_rate":32000}' \
   --subtitle-enable true --output ./out
 
-# 声音克隆（同步）：--audio-url / --audio-data / --file-id 三选一，返回可复用的 voice_id
+# 声音克隆（同步）：--audio-url / --audio-data / --file-id 至少传一个，返回可复用的 voice_id
 thcli +gen wand/minimax-tts/sync_clone \
   --model minimax-voice-clone \
   --audio-data ./sample.mp3 --text "克隆成功后我会说这段话"
