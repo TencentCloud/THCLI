@@ -1,6 +1,6 @@
 {
   "name": "tencent-tokenhub-cli",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "THCLI — Tencent Cloud LLM platform command line interface",
   "type": "module",
   "bin": {
