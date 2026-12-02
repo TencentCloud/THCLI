@@ -161,7 +161,7 @@ describe("模型族的厂商标注", () => {
       ["vidu-video-q3-pro", "vidu"],
       ["minimax-video-v2.3", "minimax"],
       ["minimax-video-h3", "minimax-h3"],
-      ["hy-image-v3", undefined],
+      ["hy-image-v3.5-preview", undefined],
       ["seedream-image-v5.0-pro", undefined],
     ];
     for (const [model, vendor] of expect) assert.equal(familyOf(model)?.vendor, vendor, model);
