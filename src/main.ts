@@ -98,7 +98,7 @@ function getGlobals(): GlobalArgs {
 }
 
 /**
- * 给所有叶子命令补上全局凭证/环境选项，使它们出现在子命令之后也能被解析。
+ * 给所有叶子命令（及自身可执行的分组命令）补上全局凭证/环境选项，使它们出现在子命令之后也能被解析。
  *
  * 选项定义从 program 自身读取，不再抄一份字面量——抄写的那份曾与 program 上的
  * 描述文案不同步（改了一处漏另一处），同一个选项在两级 help 里说法不一致。
@@ -108,8 +108,9 @@ function addGlobalOptionsToLeaves(root: Command): void {
     .filter((o) => o.long !== "--version" && o.long !== "--help")
     .map((o) => [o.flags, o.description]);
   const walk = (cmd: Command): void => {
-    if (!cmd.commands.length) {
-      // 叶子命令：补全局选项。已声明同名选项的（如 auth set 的 --secret-id）跳过，避免冲突
+    // 叶子命令，以及带位置参数、自身就能执行的分组命令（如 +gen <接口>）：补全局选项。
+    if (cmd !== root && (!cmd.commands.length || cmd.registeredArguments.length > 0)) {
+      // 已声明同名选项的（如 auth set 的 --secret-id）跳过，避免冲突
       const existing = new Set(cmd.options.map((o) => o.long));
       for (const [flags, desc] of globalOpts) {
         const long = flags.split(" ")[0];
@@ -117,7 +118,6 @@ function addGlobalOptionsToLeaves(root: Command): void {
           cmd.option(flags, desc);
         }
       }
-      return;
     }
     for (const sub of cmd.commands) {
       walk(sub);
