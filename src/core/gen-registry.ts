@@ -2067,8 +2067,8 @@ const TENLAI_ASR: FamilySpec = {
 };
 
 const ASR_SYNC_PARAMS: ParamSpec[] = [
-  S("input_url", T("音视频文件公网 URL（≤100MB / ≤30 分钟；与 data 至少传一个，同时传以 data 为准）", "Audio/video public URL (<=100MB / <=30min; at least one of this and data, data wins when both are set)"), { media: MEDIA("urlOnly") }),
-  S("data", T("音频 Base64（可传本地文件，≤75MB；与 input_url 至少传一个，同时传以本字段为准）", "Audio Base64 (local file allowed, <=75MB; at least one of this and input_url, this wins when both are set)"), { media: MEDIA("raw", undefined, { maxBytes: 75_000_000 }) }),
+  S("input_url", T("音视频文件公网 URL（≤100MB / ≤30 分钟；与 data 至少传一个；同时传时以 data 为准，本字段不会发出）", "Audio/video public URL (<=100MB / <=30min; at least one of this and data; when both are set data wins and this field is not sent)"), { media: MEDIA("urlOnly") }),
+  S("data", T("音频 Base64（可传本地文件，≤75MB；与 input_url 至少传一个；同时传时以本字段为准，input_url 不会发出）", "Audio Base64 (local file allowed, <=75MB; at least one of this and input_url; when both are set this wins and input_url is not sent)"), { media: MEDIA("raw", undefined, { maxBytes: 75_000_000 }) }),
   ASR_SOURCE,
   S("voice_encode_format", T("音频编码（默认 auto；下拉为文档列出的取值，其余编码请用 --body 直传）", "Audio encoding (default auto; listed values per docs, use --body for others)"), { choices: ["auto", "pcm", "wav", "ogg", "mp3"] }),
 ];
@@ -2155,11 +2155,11 @@ const VOICE_CLONE: FamilySpec = {
   models: ["minimax-voice-clone"],
   sync: true,
   params: [
-    S("audio_url", T("待复刻音频公网 URL（mp3/m4a/wav，建议 10 秒~5 分钟，≤20MB；与 audio_data / file_id 至少传一个）", "Source audio public URL (mp3/m4a/wav, 10s~5min recommended, <=20MB; at least one of audio_url / audio_data / file_id)"), { media: MEDIA("urlOnly") }),
-    S("audio_data", T("待复刻音频 Base64（可传本地文件：mp3/m4a/wav，≤20MB；与 audio_url / file_id 至少传一个）", "Source audio Base64 (local file allowed: mp3/m4a/wav, <=20MB; at least one of audio_url / audio_data / file_id)"), {
+    S("audio_url", T("待复刻音频公网 URL（mp3/m4a/wav，建议 10 秒~5 分钟，≤20MB；与 audio_data / file_id 三选一）", "Source audio public URL (mp3/m4a/wav, 10s~5min recommended, <=20MB; one of audio_url / audio_data / file_id)"), { media: MEDIA("urlOnly") }),
+    S("audio_data", T("待复刻音频 Base64（可传本地文件：mp3/m4a/wav，≤20MB；与 audio_url / file_id 三选一）", "Source audio Base64 (local file allowed: mp3/m4a/wav, <=20MB; one of audio_url / audio_data / file_id)"), {
       media: MEDIA("raw", undefined, { formats: ["mp3", "m4a", "wav"], maxBytes: 20_000_000 }),
     }),
-    N("file_id", T("已上传复刻音频的文件 ID（与 audio_url / audio_data 至少传一个）", "Uploaded source-audio file ID (at least one of audio_url / audio_data / file_id)")),
+    N("file_id", T("已上传复刻音频的文件 ID（与 audio_url / audio_data 三选一）", "Uploaded source-audio file ID (one of audio_url / audio_data / file_id)")),
     S("tts_model", T("试听用的语音合成模型（minimax-speech-*）", "Preview TTS model (minimax-speech-*)")),
     S("voice_id", T("自定义音色 ID（不传自动生成）", "Custom voice ID (auto-generated if absent)")),
     S("text", T("试听文本（≤1000 字符）", "Preview text (<=1000 chars)")),
@@ -2168,7 +2168,7 @@ const VOICE_CLONE: FamilySpec = {
     S("output_format", T("试听音频返回形式", "Preview audio form"), { choices: ["hex", "url"], default: "url" }),
   ],
   doc: "https://cloud.tencent.com/document/product/1823/135798",
-  validateBody: (body) => atLeastOne(body, ["audio_url", "audio_data", "file_id"], "voice clone"),
+  validateBody: (body) => exactlyOne(body, ["audio_url", "audio_data", "file_id"], "voice clone"),
   parse: (resp) => {
     const envError = minimaxErrorOf(resp);
     if (envError) return { state: "failed", urls: [], extraUrls: [], error: envError };
@@ -2684,6 +2684,8 @@ export interface ApiRef {
   maxPromptChars?: number;
   /** 接口级规整（校验前） */
   normalizeBody?(body: Obj): void;
+  /** 规整前的提示（规整会丢弃用户显式传入的字段时，说明以哪一项为准） */
+  bodyNotice?(body: Obj): string | undefined;
   /** 接口级校验（请求体合并后） */
   validateBody?(body: Obj): string | undefined;
   /** 同步接口：提交即返回结果（不轮询）。默认跟族走，个别接口覆盖（如 ASR 同步直转） */
@@ -2701,6 +2703,7 @@ interface ApiDecl {
   params?: ParamSpec[];
   modelNote?: ParamText;
   normalizeBody?(body: Obj): void;
+  bodyNotice?(body: Obj): string | undefined;
   validateBody?(body: Obj): string | undefined;
   /** 覆盖族的提示词长度上限（同族各接口上限不同时用） */
   maxPromptChars?: number;
@@ -2722,6 +2725,7 @@ const apiRefOf = (d: ApiDecl): ApiRef => {
     requestNote: d.family.requestNote,
     maxPromptChars: d.maxPromptChars ?? d.family.maxPromptChars,
     normalizeBody: d.normalizeBody ?? ep?.normalizeBody,
+    bodyNotice: d.bodyNotice,
     validateBody: d.validateBody ?? ep?.validateBody,
     sync: d.sync ?? d.family.sync,
   };
@@ -2803,6 +2807,11 @@ export const APIS: ApiRef[] = [
     family: ASR,
     params: ASR_SYNC_PARAMS,
     sync: true,
+    bodyNotice: (body) => (has(body, "input_url") && has(body, "data") ? t("gen.check.dataWins") : undefined),
+    // 调用指南：与 input_url 同时传以 data 为准——只发 data，避免请求体翻倍并让上游裁决
+    normalizeBody: (body) => {
+      if (has(body, "data")) delete body["input_url"];
+    },
     validateBody: (body) => atLeastOne(body, ["input_url", "data"], "sync_transcribe"),
   }),
   apiRefOf({ id: "wand/asrproxy/async_create", family: ASR, params: ASR_ASYNC_PARAMS }),
