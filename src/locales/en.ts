@@ -1065,6 +1065,7 @@ export const EN: Messages = {
   "gen.check.tooLong": "--{key} is {len} characters, exceeding the {max}-character limit of {model}",
   "gen.check.needOne": "{what} requires one of {flags}",
   "gen.check.onlyOne": "{what} accepts only one of {flags}",
+  "gen.check.dataWins": "Note: --input-url and --data were both set; --data wins, so --input-url is ignored in this request",
   "gen.rule.klingImage.negativePrompt": "negative_prompt is only supported for text-to-image (without --image)",
   "gen.rule.klingImage.autoRatio": "aspect_ratio=auto is only supported by kling-image-o1 / kling-image-v3-omni with --image-list",
   "gen.rule.klingImage.res4k": "resolution=4k is only supported by kling-image-v3-omni",
