@@ -334,8 +334,18 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok("api/3d/submit", { model: "hy-3d-3.1", prompt: "p", image_url: "https://x/a.jpg", generate_type: "Sketch" });
     bad("wand/hunyuan-video/world2-scene", { model: "hy-world2-scene", prompt: "p", image_url: "https://x/a.jpg" }, /only one of/);
     bad("wand/minimax-tts/sync_clone", { model: "minimax-voice-clone" }, /--audio-url \/ --audio-data \/ --file-id/);
+    bad("wand/minimax-tts/sync_clone", { model: "minimax-voice-clone", audio_url: "https://x/a.wav", audio_data: "AAA" }, /only one of/);
+    bad("wand/minimax-tts/sync_clone", { model: "minimax-voice-clone", audio_data: "AAA", file_id: 1 }, /only one of/);
+    ok("wand/minimax-tts/sync_clone", { model: "minimax-voice-clone", audio_data: "AAA" });
     bad("wand/asrproxy/sync_transcribe", { model: "wand-asr-v1" }, /--input-url \/ --data/);
     ok("wand/asrproxy/sync_transcribe", { model: "wand-asr-v1", input_url: "u", data: "d" });
+    // ASR 同传：调用指南「与 input_url 同时传以 data 为准」——只发 data，并提示已忽略 input_url
+    const asrBody: Record<string, unknown> = { model: "wand-asr-v1", input_url: "u", data: "d" };
+    const asrApi = ep("wand/asrproxy/sync_transcribe");
+    assert.match(asrApi.bodyNotice!(asrBody) ?? "", /--data 为准|--data wins/);
+    asrApi.normalizeBody!(asrBody);
+    assert.deepEqual(asrBody, { model: "wand-asr-v1", data: "d" });
+    assert.equal(asrApi.bodyNotice!({ model: "wand-asr-v1", input_url: "u" }), undefined);
     bad("wand/minimax-music/generation", { model: "minimax-music-v3.0" }, /vocal songs require --lyrics/);
   });
 
