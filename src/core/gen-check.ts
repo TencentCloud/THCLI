@@ -2,7 +2,6 @@
  * +gen 模型可用性判断（doctor model 诊断 +gen 模型时用）。全是纯函数，只看云 API 返回的字段：
  *   - 服务侧：模型是否下线 → 接入点是否在运行 → 能否计费（剩余免费额度 / 已开后付费）
  *   - Key 侧：范围是否覆盖模型、额度是否用完
- * 本地明文对上云端那把用 agent/key-picker 的 matchesMasked（只比打码前后缀），不输出任何一把 Key 的明文。
  */
 import { parseFreeQuota } from "./format.js";
 

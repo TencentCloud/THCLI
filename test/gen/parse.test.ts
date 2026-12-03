@@ -13,11 +13,6 @@ const ep = (id: string) => apiOf(id)!;
 const param = (id: string, field: string) => ep(id).params.find((p) => p.path === field)!;
 
 describe("响应归一化（用文档示例响应）", () => {
-  it("同步：Hy-Image-3.0 的 data[].url", () => {
-    const r = familyOf("hy-image-v3")!.parse({ data: [{ url: "https://r/1.png" }] });
-    assert.deepEqual([r.state, r.urls], ["succeeded", ["https://r/1.png"]]);
-  });
-
   it("同步：Hy-Image-3.5 失败帧带 error", () => {
     const r = familyOf("hy-image-v3.5-preview")!.parse({ choices: [{ delta: {}, finish_reason: "error" }], error: { message: "input moderation rejected" } });
     assert.equal(r.state, "failed");
@@ -50,6 +45,20 @@ describe("响应归一化（用文档示例响应）", () => {
     assert.deepEqual(f.parse({ data: [{ url: "https://s/0.png" }, { b64_json: "QUJD" }] }).urls, ["https://s/0.png"]);
   });
 
+  it("b64 图片 MIME 以文件头为准（声明格式缺失或不符时不臆测）：seedream / minimax 生图", () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString("base64");
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]).toString("base64");
+    const webp = Buffer.from("RIFF\0\0\0\0WEBPVP8 ", "latin1").toString("base64");
+    const seedream = familyOf("seedream-image-v5.0-pro")!;
+    assert.match(seedream.parse({ data: [{ b64_json: png, output_format: "jpeg" }] }).urls[0]!, /^data:image\/png;base64,/);
+    const mm = familyOf("minimax-image-h3")!;
+    assert.match(mm.parse({ data: [{ b64_json: png }] }).urls[0]!, /^data:image\/png;base64,/);
+    assert.match(mm.parse({ data: [{ b64_json: webp }], output_format: "jpeg" }).urls[0]!, /^data:image\/webp;base64,/);
+    assert.match(mm.parse({ data: [{ b64_json: jpg }] }).urls[0]!, /^data:image\/jpeg;base64,/);
+    assert.match(mm.parse({ data: [{ b64_json: "QUJD" }], output_format: "png" }).urls[0]!, /^data:image\/png;base64,/);
+    assert.match(mm.parse({ data: [{ b64_json: "QUJD" }] }).urls[0]!, /^data:image\/jpeg;base64,/);
+  });
+
   it("wand-video：return_last_frame 时尾帧在 extraUrls（文档 338-339 行）", () => {
     const r = familyOf("wand-vega-video-1.0-lite")!.parse({ status: "succeeded", content: { video_url: "https://w.mp4", last_frame_url: "https://w-last.png" } });
     assert.deepEqual([r.state, r.urls, r.extraUrls], ["succeeded", ["https://w.mp4"], ["https://w-last.png"]]);
@@ -66,6 +75,13 @@ describe("响应归一化（用文档示例响应）", () => {
       data: { task_status: "succeed", task_result: { images: [], result_type: "series", series_images: [{ index: 0, url: "https://s/0.png" }, { index: 1, url: "https://s/1.png" }] } },
     });
     assert.deepEqual([r.state, r.urls], ["succeeded", ["https://s/0.png", "https://s/1.png"]]);
+  });
+
+  it("Kling 生图水印版本：watermark_info.enabled=true 时 watermark_url 进 extraUrls", () => {
+    const r = familyOf("kling-image-v3")!.parse({
+      data: { task_status: "succeed", task_result: { images: [{ url: "https://x/1.png", watermark_url: "https://x/1-wm.png" }] } },
+    });
+    assert.deepEqual([r.state, r.urls, r.extraUrls], ["succeeded", ["https://x/1.png"], ["https://x/1-wm.png"]]);
   });
 
   it("hy-3d result_format 枚举为大写（服务端拒收小写 stl）", () => {
@@ -92,19 +108,19 @@ describe("响应归一化（用文档示例响应）", () => {
   });
 
   it("状态枚举归一；表外值按进行中处理（宁可多轮询，不误报）；unknown 例外按失败（文档枚举，Hy 世界模型）", () => {
-    for (const [raw, want] of [["succeed", "succeeded"], ["Success", "succeeded"], ["completed", "succeeded"], ["queueing", "queued"], ["in_progress", "running"], ["preparing", "running"], ["cancelled", "failed"], ["unknown", "failed"], ["weird", "running"]] as const) {
+    for (const [raw, want] of [["succeed", "succeeded"], ["Success", "succeeded"], ["completed", "succeeded"], ["queueing", "queued"], ["in_progress", "running"], ["preparing", "running"], ["cancelled", "failed"], ["expired", "failed"], ["timeouted", "failed"], ["unknown", "failed"], ["weird", "running"]] as const) {
       assert.equal(normalizeState(raw), want, raw);
     }
   });
 
-  it("ASR 同步响应（带 id 字段的网关真实形状）：文本 + 字幕 URL 归一", () => {
+  it("ASR 同步响应（带 id 字段的网关真实形状）：文本 + 字幕 URL + 时长归一", () => {
     const r = familyOf("hy-asr-3.0-preview")!.parse({
       id: "th_..._asrproxy_...",
       status: "completed",
-      output: { text: "转写正文", subtitle_url: "https://x/out.srt", source: "zh" },
+      output: { text: "转写正文", subtitle_url: "https://x/out.srt", source: "zh", duration_ms: 15230 },
     });
     assert.deepEqual([r.state, r.texts, r.urls], ["succeeded", ["转写正文"], ["https://x/out.srt"]]);
-    assert.deepEqual(r.meta, { language: "zh" });
+    assert.deepEqual(r.meta, { language: "zh", duration_ms: "15230" });
     assert.equal(ep("wand/asrproxy/sync_transcribe").sync, true, "同步直转是同步接口");
     assert.equal(ep("wand/asrproxy/async_create").sync, false);
   });
@@ -117,6 +133,23 @@ describe("响应归一化（用文档示例响应）", () => {
     assert.equal(f.parse({ status: "completed", output: {} }).state, "failed");
   });
 
+  it("Tenlai 异步 ASR：output.text 转写 + audio_duration 元数据；数字任务 id、查询走 POST body（与 wand/asrproxy 的 GET 不同）", () => {
+    const f = familyOf("tenlai-asr-v1.0")!;
+    const r = f.parse({ request_id: "r", id: 17256336078, status: "completed", output: { text: "转写正文" }, audio_duration: 30 });
+    assert.deepEqual([r.state, r.texts, r.urls], ["succeeded", ["转写正文"], []]);
+    assert.deepEqual(r.meta, { audio_duration: "30" });
+    assert.equal(f.parse({ id: 1, status: "queued" }).state, "queued");
+    assert.equal(f.parse({ id: 1, status: "in_progress" }).state, "running");
+    assert.equal(f.parse({ id: 1, status: "failed", error: { message: "bad audio" } }).error, "bad audio");
+    assert.equal(f.parse({ id: 1, status: "completed", output: {} }).state, "failed");
+    assert.equal(f.taskIdOf!({ id: 17256336078 }), "17256336078", "数字 id 归一为字符串");
+    assert.deepEqual(f.query!("tenlai-asr-v1.0", "17256336078"), {
+      method: "POST",
+      path: "/v1/tenlai/asrproxy/describe_task_status",
+      body: { model: "tenlai-asr-v1.0", task_id: 17256336078 },
+    });
+  });
+
   it("TTS：hex 音频转 data URL；MiniMax base_resp 非 0 视为失败", () => {
     const f = familyOf("minimax-speech-2.8-hd")!;
     const good = f.parse({ data: { audio: "616263" }, extra_info: { audio_format: "wav" } });
@@ -126,14 +159,43 @@ describe("响应归一化（用文档示例响应）", () => {
     const fail = f.parse({ base_resp: { status_code: 1002, status_msg: "参数错误" }, data: { audio: "616263" } });
     assert.equal(fail.state, "failed");
     assert.match(fail.error ?? "", /参数错误/);
+    // 未声明格式：按文件头识别（WAV），识别不出用 audio/mpeg
+    const wavHex = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVE")]).toString("hex");
+    assert.match(f.parse({ data: { audio: wavHex } }).urls[0] ?? "", /^data:audio\/wav;base64,/);
+    assert.match(f.parse({ data: { audio: "616263" } }).urls[0] ?? "", /^data:audio\/mpeg;base64,/);
   });
 
-  it("克隆 / 设计：voice_id 进 meta；Mureka：choices 多条 URL", () => {
+  it("MiniMax 音乐 hex：响应不带格式，按文件头识别 mp3 / wav，无文件头为 pcm", () => {
+    const f = familyOf("minimax-music-v3.0")!;
+    const mime = (hex: string) => /^data:([^;]+);/.exec(f.parse({ data: { audio: hex, status: 2 } }).urls[0] ?? "")?.[1];
+    assert.equal(mime(Buffer.from("ID3\x04\x00").toString("hex")), "audio/mpeg");
+    assert.equal(mime("fffb9064"), "audio/mpeg");
+    assert.equal(mime(Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVE")]).toString("hex")), "audio/wav");
+    assert.equal(mime("00010203"), "audio/pcm");
+    assert.deepEqual(f.parse({ data: { audio: "https://x/a.mp3", status: 2 } }).urls, ["https://x/a.mp3"]);
+  });
+
+  it("克隆 / 设计：voice_id 进 meta；Mureka：choices 多条 URL；flac_url 进 extraUrls；非 succeeded 状态判失败（failed_reason）", () => {
     const c = familyOf("minimax-voice-clone")!.parse({ voice_id: "custom123", demo_audio: "https://x/d.mp3" });
     assert.deepEqual([c.state, c.meta], ["succeeded", { voice_id: "custom123" }]);
 
-    const m = familyOf("mureka-music-v9")!.parse({ choices: [{ url: "https://x/1.mp3" }, { url: "https://x/2.mp3" }] });
-    assert.deepEqual(m.urls, ["https://x/1.mp3", "https://x/2.mp3"]);
+    const f = familyOf("mureka-music-v9")!;
+    const m = f.parse({ status: "succeeded", choices: [{ url: "https://x/1.mp3", flac_url: "https://x/1.flac" }, { url: "https://x/2.mp3" }] });
+    assert.deepEqual([m.state, m.urls, m.extraUrls], ["succeeded", ["https://x/1.mp3", "https://x/2.mp3"], ["https://x/1.flac"]]);
+    // 文档示例响应不带 status：保持兼容（无 status 视为成功）
+    assert.deepEqual(f.parse({ choices: [{ url: "https://x/1.mp3" }] }).urls, ["https://x/1.mp3"]);
+    const failed = f.parse({ status: "failed", failed_reason: "内容审核未通过" });
+    assert.deepEqual([failed.state, failed.error], ["failed", "内容审核未通过"]);
+    assert.equal(f.parse({ status: "timeouted" }).state, "failed");
+  });
+
+  it("HiDream 生图（同步）：data[].url；空 data 判失败", () => {
+    const f = familyOf("hidream-image-o1-1.5")!;
+    const r = f.parse({ created: 1793780017, data: [{ item_index: 0, url: "https://x/a.png" }], request_id: "r", tokenhub_usage: { total_tokens: 60000 } });
+    assert.deepEqual([r.state, r.urls], ["succeeded", ["https://x/a.png"]]);
+    assert.equal(f.parse({ data: [] }).state, "failed");
+    assert.equal(ep("wand/hidream-image/images/generations").sync, true);
+    assert.equal(ep("wand/hidream-image/images/edits").sync, true);
   });
 
   it("配音查询：output.result_url", () => {

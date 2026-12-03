@@ -16,10 +16,12 @@ import {
   isRequired,
   type MediaKind,
   type MediaSpec,
+  paramUsage,
   type ParamField,
   type ParamSpec,
-  paramUsage,
 } from "../../src/core/gen-registry.js";
+
+const flagArg = (p: ParamSpec, value: string): string => `--${p.flag} ${value}`;
 
 const OUT = path.join(process.cwd(), "test", "gen", "catalog.md");
 const KIND_TITLE: Record<MediaKind, string> = { image: "图像", video: "视频", "3d": "3D", audio: "语音" };
@@ -89,9 +91,9 @@ const BASELINE: Record<string, string[]> = {
   "api/3d/submit": ["--prompt 狗"],
   "wand/hunyuan-video/world2-scene": ["--prompt 场景"],
   "wand/asrproxy/sync_transcribe": [`--input-url ${U(WAV)}`],
+  "tenlai/asrproxy/create_rec_task": [`--input-url ${U(WAV)}`],
   "wand/minimax-tts/sync_clone": [`--audio-url ${U("audio/ref6s.mp3")}`],
   "wand/minimax-music/generation": ["--lyrics '[Verse] 歌词'"],
-  "wand/mureka-music/generation": ["--lyrics '[Verse] 歌词'"],
   "wand/minimax-video/generation": ["--prompt 猫"],
   "wand/minimax-video-v2/generation": ["--ratio 16:9"],
   "wand/vidu/reference-to-video": [`--images ${L(FACE)}`],
@@ -106,7 +108,14 @@ const REQUIRED_SAMPLE: Record<string, Record<string, string>> = {
     settings: `'{"character_orientation":"image"}'`,
   },
   "wand/minimax-video-v2/generation": { content: `'[{"type":"text","text":"猫"}]'`, resolution: "768P", duration: "6" },
+  "wand/kling-image/image-generation": { contents: `'[{"type":"prompt","text":"猫"}]'` },
+  "wand/kling-image/long-image-generation": {
+    contents: `'[{"type":"prompt","text":"为 @product 设计电商详情页长图"},{"type":"refer_image","url":"${U(IMG)}","id":"product"}]'`,
+    settings: `'{"skill":"ecommerce","length":"medium"}'`,
+  },
   "wand/vega-videos/tasks": { content: `'[{"type":"text","text":"猫"}]'` },
+  "wand/pixverse/reference-to-video": { image_references: `'[{"img_id":"${U(IMG)}","type":"subject","ref_name":"cat"}]'` },
+  "wand/videos/previs": { contents: `'[{"type":"text","text":"展示办公室空间布局，浅色木饰面搭配白模。"}]'` },
   "wand/hunyuan-image/v35-generation": { messages: `'[{"role":"user","content":[{"type":"text","text":"猫"}]}]'` },
   "wand/minimax-tts/sync_tts": { voice_setting: `'{"voice_id":"male-qn-qingse"}'` },
 };
@@ -116,17 +125,17 @@ function baseArgs(e: ApiRef, model: string): string[] {
   const args = [`thcli +gen ${e.id}`];
   if (e.models.length > 1) args.push(`--model ${model}`);
   for (const p of e.params) {
-    if (isRequired(p, model)) args.push(`--${p.flag} ${REQUIRED_SAMPLE[e.id]?.[p.path] ?? sampleOf(p)}`);
+    if (isRequired(p, model)) args.push(flagArg(p, REQUIRED_SAMPLE[e.id]?.[p.path] ?? sampleOf(p)));
   }
   args.push(...(BASELINE[e.id] ?? []));
   return args;
 }
 
 /** 把 extra 加到基线上；同名 flag 以 extra 为准（避免二选一字段重复 / 冲突） */
-function withFlag(e: ApiRef, model: string, flag: string, value: string): string {
-  const conflicts = EXCLUSIVE[e.id]?.find((g) => g.includes(flag)) ?? [flag];
+function withFlag(e: ApiRef, model: string, p: ParamSpec, value: string): string {
+  const conflicts = EXCLUSIVE[e.id]?.find((g) => g.includes(p.flag)) ?? [p.flag];
   const base = baseArgs(e, model).filter((a) => !conflicts.some((c) => a.startsWith(`--${c} `)));
-  return [...base, `--${flag} ${value}`].join(" ");
+  return [...base, flagArg(p, value)].join(" ");
 }
 
 /** 互斥字段组：换上其中一个时去掉基线里的另一个 */
@@ -134,10 +143,11 @@ const EXCLUSIVE: Record<string, string[][]> = {
   "wand/hunyuan-video/generation": [["prompt", "image", "image-url"]],
   "api/3d/submit": [["prompt", "image-base64", "image-url"]],
   "wand/hunyuan-video/world2-scene": [["prompt", "image-url"]],
-  "wand/asrproxy/sync_transcribe": [["input-url", "data"]],
   "wand/minimax-tts/sync_clone": [["audio-url", "audio-data"]],
   "wand/vidu/reference-to-video": [["images", "subjects", "videos"]],
 };
+
+const flagLabel = (p: ParamSpec): string => `--${p.flag}`;
 
 function rowsOf(e: ApiRef, prefix: string): string[] {
   const model = e.models[0]!;
@@ -149,27 +159,27 @@ function rowsOf(e: ApiRef, prefix: string): string[] {
   for (const p of e.params) {
     if (isRequired(p, model)) continue;
     const m = p.models && !p.models.includes(model) ? p.models[0]! : model;
-    const call = withFlag(e, m, p.flag, sampleOf(p));
-    rows.push(`| ${id()} | --${p.flag} | \`${call}\` | ${p.path} | 请求体含 ${p.path} |`);
+    const call = withFlag(e, m, p, sampleOf(p));
+    rows.push(`| ${id()} | ${flagLabel(p)} | \`${call}\` | ${p.path} | 请求体含 ${p.path} |`);
   }
   for (const p of e.params) {
     if (isRequired(p, model)) {
       const call = baseArgs(e, model).filter((a) => !a.startsWith(`--${p.flag} `)).join(" ");
-      rows.push(`| ${id()} | 缺 --${p.flag} | \`${call}\` | 必填校验 | 本地报「--${p.flag} 必填」 |`);
+      rows.push(`| ${id()} | 缺 ${flagLabel(p)} | \`${call}\` | 必填校验 | 本地报「${flagLabel(p)} 必填」 |`);
     }
   }
   for (const p of e.params) {
     const other = p.models ? e.models.find((x) => !p.models!.includes(x)) : undefined;
     if (other) {
-      const call = withFlag(e, other, p.flag, sampleOf(p));
-      rows.push(`| ${id()} | ${other} 传 --${p.flag} | \`${call}\` | 适用模型 | 本地报「仅 ${p.models!.join(" / ")} 支持」 |`);
+      const call = withFlag(e, other, p, sampleOf(p));
+      rows.push(`| ${id()} | ${other} 传 ${flagLabel(p)} | \`${call}\` | 适用模型 | 本地报「仅 ${p.models!.join(" / ")} 支持」 |`);
     }
   }
   for (const p of e.params) {
     const specs = mediaSpecs(p);
     if (specs.length && specs.every((m) => m.encoding === "urlOnly")) {
-      const call = withFlag(e, model, p.flag, p.kind === "value" ? localSample(p) : "<含本地路径的 JSON>");
-      rows.push(`| ${id()} | --${p.flag} 本地文件 | \`${call}\` | 只收 URL | 本地报「只收公网 URL」 |`);
+      const call = withFlag(e, model, p, p.kind === "value" ? localSample(p) : "<含本地路径的 JSON>");
+      rows.push(`| ${id()} | ${flagLabel(p)} 本地文件 | \`${call}\` | 只收 URL | 本地报「只收公网 URL」 |`);
       break;
     }
   }
@@ -227,7 +237,7 @@ out.push(`| **合计** | **${APIS.length}** | **${byKind.reduce((n, k) => n + to
 for (const k of byKind) {
   out.push(`## ${KIND_TITLE[k.kind]}`, "", "| 接口 | 模型 | 字段（* 必填） | 用例数 |", "|---|---|---|---|");
   k.eps.forEach((e, i) => {
-    const flags = e.params.map((p) => `${isRequired(p) ? "*" : ""}--${p.flag}`).join(" ");
+    const flags = e.params.map((p) => `${isRequired(p) ? "*" : ""}${flagLabel(p)}`).join(" ");
     out.push(`| [${e.id}](#${anchor(e.id)}) | ${e.models.join(" / ")} | ${flags} | ${k.rows[i]!.length} |`);
   });
   out.push("");
@@ -247,7 +257,7 @@ function noteOf(p: ParamSpec): string {
   const notes: string[] = [];
   if (p.required === true) notes.push("**必填**");
   else if (Array.isArray(p.required)) notes.push(`**${p.required.join(" / ")} 必填**`);
-  if (p.default !== undefined) notes.push(`**默认 ${String(p.default)}**`);
+  if (p.default !== undefined && typeof p.default !== "function") notes.push(`**默认 ${String(p.default)}**`);
   if (p.models) notes.push(`仅 ${p.models.join(" / ")}`);
   {
     const specs = mediaSpecs(p);

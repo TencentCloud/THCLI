@@ -160,7 +160,7 @@ thcli +chat --model kimi-k3 --input https://example.com/clip.mp4 "视频讲了�
 
 ```shell
 thcli +gen apis                                                  # 列全部接口
-thcli +gen wand/hunyuan-image/v3-generation --prompt "一只橙色小猫" --output ./out
+thcli +gen wand/hidream-image/images/generations --prompt "一只橙色小猫" --output ./out
 thcli +gen wand/hunyuan-video/generation --prompt "小狗在草地上奔跑" --image ./first.jpg --output ./out
 thcli +gen api/3d/submit --model hy-3d-3.1 --prompt "一只卡通小狗" --output ./out
 thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt "猫" --images '["./a.png"]' --size 2K

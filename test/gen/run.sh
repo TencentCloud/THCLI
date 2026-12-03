@@ -186,12 +186,6 @@ echo "== thcli +gen 端到端测试（层级: $MODE）=="
 
 # ================= image =================
 echo "-- image --"
-run_case img-hyv3-08   local "fail:--prompt 必填"            "hy-v3 缺 --prompt" \
-  "$THCLI" +gen wand/hunyuan-image/v3-generation --model hy-image-v3
-run_case img-hyv3-02   server "field:size"                  "hy-v3 --size" \
-  "$THCLI" +gen wand/hunyuan-image/v3-generation --model hy-image-v3 --prompt 猫 --size 1024x1024 --verbose
-run_case img-hyv3-07   server "field:revise"                "hy-v3 组合(images/seed/revise/footnote/size)" \
-  "$THCLI" +gen wand/hunyuan-image/v3-generation --model hy-image-v3 --prompt 猫 --images "$CAT" --size 1024x1024 --seed 1 --footnote x --revise true --verbose
 run_case img-hyv35-01  server "field:messages"              "hy-v3.5 --messages（文本 + 本地参考图）" \
   "$THCLI" +gen wand/hunyuan-image/v35-generation --model hy-image-v3.5-preview --messages "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"改成夜景\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"$CAT\"}}]}]" --verbose
 run_case img-hyv35-02  server "field:generate_max_pixels"   "hy-v3.5 --generate-max-pixels" \
@@ -202,12 +196,6 @@ run_case img-seed-03   server "field:layer_decomposition"   "seedream --layer-de
   "$THCLI" +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 把猫和背景分层 --images "$CAT" --layer-decomposition true --verbose
 run_case img-seed-04   server "field:background"            "seedream --background transparent" \
   "$THCLI" +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 生成这双鞋的透明背景商品图 --images "$SNEAKER_A" --background transparent --verbose
-run_case img-seed-06   server "field:sequential_image_generation" "seedream lite 组图" \
-  "$THCLI" +gen wand/si-image/generation --model seedream-image-v5.0-lite --prompt 猫 --sequential-image-generation auto --sequential-image-generation-options '{"max_images":4}' --verbose
-run_case img-seed-07   server "field:tools"                 "seedream lite --tools web_search" \
-  "$THCLI" +gen wand/si-image/generation --model seedream-image-v5.0-lite --prompt 猫 --tools '{"type":"web_search"}' --verbose
-run_case img-seed-10   local "fail:仅 seedream-image-v5.0-lite" "seedream pro 传 lite 专属字段" \
-  "$THCLI" +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --tools '{"type":"web_search"}'
 # --param / --body 覆盖层：接口参数 < --param < --body；= 传字符串、:= 传 JSON；model 以最终请求体为准做白名单校验
 run_case gen-param-01  local 'field:"size": "1K"'             "--param 覆盖接口参数" \
   "$THCLI" +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --size 2K --param size=1K --dry-run
@@ -226,11 +214,15 @@ run_case gen-help-02   local "field:tasks"                   "+gen help 总览�
   "$THCLI" +gen help
 run_case gen-help-03   local "field:thcli +gen status wand/vidu/text-to-video" "异步接口帮助给出查询命令" \
   "$THCLI" +gen wand/vidu/text-to-video --help
+run_case gen-help-04   local "field:--input-url"             "Tenlai 异步 ASR 帮助含二选一字段" \
+  "$THCLI" +gen tenlai/asrproxy/create_rec_task --help
+run_case gen-help-05   local "field:--styles"                "Mureka easy 帮助含风格枚举" \
+  "$THCLI" +gen wand/mureka-music/easy-generation --help
 run_case gen-status-01 local "fail:--param"                  "status 不收 --param" \
   "$THCLI" +gen status wand/vidu/text-to-video x --param a=1
 run_case gen-tasks-01  local "fail:--limit"                  "tasks --limit 非正整数被拦" \
   "$THCLI" +gen tasks --limit 0
-# Kling omni：参考视频（base_video / feature_video）也要求 settings.aspect_ratio（文档写可不传，服务端实际要求）
+# Kling omni：aspect_ratio 仅在有首帧时可省略；base_video / feature_video 场景必传
 run_case gen-omni-ratio-01 local "fail:base_video 时也须指定"      "omni base_video 缺 aspect_ratio 本地拦" \
   "$THCLI" +gen wand/kling/omni-video --model kling-video-v3-omni --contents '[{"type":"prompt","text":"夜景"},{"type":"base_video","url":"https://x/in.mp4"}]' --dry-run
 run_case gen-omni-ratio-02 local "fail:feature_video 时也须指定"   "omni feature_video 缺 aspect_ratio 本地拦" \
@@ -305,7 +297,7 @@ run_case vid-vidu-13 server "field:movement_amplitude"      "vidu --movement-amp
 run_case vid-vidu-15 server "field:videos"                  "vidu reference --videos（仅 q2-pro）" \
   "$THCLI" +gen wand/vidu/reference-to-video --model vidu-video-q2-pro --prompt 参考视频动作 --videos "[\"$DANCE5_URL\"]" --no-wait --verbose
 run_case vid-vidu-16 server "field:wm_url"                  "vidu 水印组" \
-  "$THCLI" +gen wand/vidu/text-to-video --model vidu-video-q3-turbo --prompt 猫 --watermark true --wm-url $SNEAKER_URL --wm-position 1 --no-wait --verbose
+  "$THCLI" +gen wand/vidu/text-to-video --model vidu-video-q3-turbo --prompt 猫 --watermark true --wm-url $SNEAKER_URL --no-wait --verbose
 run_case vid-vidu-17 local "fail:--prompt 必填"             "vidu reference 缺 prompt" \
   "$THCLI" +gen wand/vidu/reference-to-video --model vidu-video-q3 --images "$CAT"
 run_case vid-vidu-18 local "fail:恰好选一种"                "vidu subjects+images 互斥" \
@@ -334,8 +326,12 @@ run_case vid-mm2-04  server "field:prompt_expansion_mode"   "minimax-h3 --extra"
   "$THCLI" +gen wand/minimax-video-v2/generation --model minimax-video-h3 --content '[{"type":"text","text":"猫"}]' --ratio 16:9 --resolution 768P --duration 6 --extra '{"prompt_expansion_mode":"quality"}' --no-wait --verbose
 run_case vid-wand-02 server "field:return_last_frame"       "wand-video --options" \
   "$THCLI" +gen wand/vega-videos/tasks --model wand-vega-video-1.0-lite --content '[{"type":"text","text":"猫"}]' --options '{"return_last_frame":true}' --no-wait --verbose
-run_case vid-wand-03 local "fail:只收公网 URL"  "wand-video 本地图拦截（只收 URL）" \
-  "$THCLI" +gen wand/vega-videos/tasks --model wand-vega-video-1.0-lite --content "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"$CAT\"}}]"
+run_case vid-wand-03 local "fail:只收公网 URL"  "wand-video video_url 本地拦截（图片/音频放宽为 data URL）" \
+  "$THCLI" +gen wand/vega-videos/tasks --model wand-vega-video-1.0-lite --content "[{\"type\":\"video_url\",\"video_url\":{\"url\":\"$CAT\"}}]"
+run_case vid-wand-04 server "field:content"       "wand-video 本地图片首帧（data URL 放宽后提交）" \
+  "$THCLI" +gen wand/vega-videos/tasks --model wand-vega-video-1.0-lite --content "[{\"type\":\"text\",\"text\":\"猫伸懒腰\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"$CAT\"},\"role\":\"first_frame\"}]" --no-wait --verbose
+run_case vid-wand-05 body   "field:audio_url"     "wand-video 本地音频编码（data URL；时长须 2~15s）" \
+  "$THCLI" +gen wand/vega-videos/tasks --model wand-vega-video-1.0-lite --content "[{\"type\":\"text\",\"text\":\"猫\"},{\"type\":\"audio_url\",\"audio_url\":{\"url\":\"$A/audio/commons-en-speech.mp3\"},\"role\":\"reference_audio\"}]"
 # ================= 3d =================
 echo "-- 3d --"
 run_case 3d-hy-03   server "field:enable_pbr"               "hy-3d --enable-pbr" \
@@ -349,7 +345,7 @@ run_case 3d-hy-08   server "field:multi_view_images"        "hy-3d --multi-view-
 run_case 3d-hy-09   local "fail:--face-count 仅" "hy-3d express 不收 face_count" \
   "$THCLI" +gen api/3d/submit --model hy-3d-express --prompt 狗 --face-count 5000
 run_case 3d-pano-03 local "fail:只收公网 URL"   "panorama 本地图拦截（只收 URL）" \
-  "$THCLI" +gen wand/hunyuan-image/world2-panorama --model hy-world2-panorama --prompt 场景 --images $ROOM
+  "$THCLI" +gen wand/hunyuan-image/world2-panorama --model hy-world2-panorama --prompt 场景 --image-url $ROOM
 run_case 3d-scene-03 local "fail:只收公网 URL"  "scene 本地图拦截（只收 URL）" \
   "$THCLI" +gen wand/hunyuan-video/world2-scene --model hy-world2-scene --image-url $ROOM
 run_case 3d-scene-04 local "fail:之一"                      "scene 都缺" \
@@ -363,6 +359,12 @@ run_case aud-asr-03  local "fail:只收公网 URL"  "asr 异步本地拦截（�
   "$THCLI" +gen wand/asrproxy/async_create --model hy-asr-3.0-preview --input-url "$WAV" --subtitle-format srt
 run_case aud-asr-05  server "field:source"                  "asr 同步本地 --data + --source" \
   "$THCLI" +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --data "$WAV" --source zh --verbose
+run_case aud-tenlai-01 server "field:input_url"             "天籁 ASR URL 提交（异步）" \
+  "$THCLI" +gen tenlai/asrproxy/create_rec_task --input-url "$WAV30_URL" --no-wait --verbose
+run_case aud-tenlai-02 local  "fail:之一"                   "天籁 ASR 缺二选一" \
+  "$THCLI" +gen tenlai/asrproxy/create_rec_task
+run_case aud-tenlai-03 body   "field:data"                  "天籁 ASR 本地文件 Base64" \
+  "$THCLI" +gen tenlai/asrproxy/create_rec_task --data "$WAV" --verbose
 run_case aud-tts-01  server "field:voice_setting"           "TTS 基础合成" \
   "$THCLI" +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 你好世界 --voice-setting '{"voice_id":"male-qn-qingse"}' --verbose
 run_case aud-tts-02  local "fail:--voice-setting 必填" "TTS 缺 voice_setting" \
@@ -393,6 +395,12 @@ run_case aud-clone-03 server "field:voice_id"               "clone --voice-id" \
   "$THCLI" +gen wand/minimax-tts/sync_clone --model minimax-voice-clone --audio-data "$REF" --voice-id "thcli_case_$(date +%m%d%H%M%S)" --verbose
 run_case aud-clone-06 server "field:accuracy"               "clone --accuracy" \
   "$THCLI" +gen wand/minimax-tts/sync_clone --model minimax-voice-clone --audio-data "$REF" --accuracy 0.8 --verbose
+run_case aud-clone-09 body   "field:file_id"                "clone --file-id（三选一新增）" \
+  "$THCLI" +gen wand/minimax-tts/sync_clone --file-id 123 --verbose
+run_case aud-clone-10 local  "fail:之一"                    "clone 缺三选一（url/data/file_id）" \
+  "$THCLI" +gen wand/minimax-tts/sync_clone --model minimax-voice-clone --voice-id thcli_x
+run_case aud-tts-13  body    "field:stream"                 "TTS --stream（SSE 流式，CLI 拼接）" \
+  "$THCLI" +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 你好 --voice-setting '{"voice_id":"male-qn-qingse"}' --stream true --verbose
 run_case aud-design-06 local "fail:--prompt 必填"           "design 缺描述" \
   "$THCLI" +gen wand/minimax-tts/sync_design --model minimax-voice-design --preview-text 你好
 run_case aud-design-01 server "field:preview_text"          "design 基础" \
@@ -411,16 +419,22 @@ run_case aud-mm-04    server "field:is_instrumental"        "minimax-music --is-
   "$THCLI" +gen wand/minimax-music/generation --model minimax-music-v3.0 --prompt 钢琴 --is-instrumental true --verbose
 run_case aud-mm-03    server "field:lyrics_optimizer"       "minimax-music --lyrics-optimizer" \
   "$THCLI" +gen wand/minimax-music/generation --model minimax-music-v3.0 --prompt 歌 --lyrics-optimizer true --verbose
-run_case aud-mureka-02 server "field:gender"                "mureka --lyrics --gender" \
+run_case aud-mureka-01 server "field:styles"                "easy --styles（提示词成曲）" \
+  "$THCLI" +gen wand/mureka-music/easy-generation --model mureka-music-v9 --prompt 一首明亮夏日氛围的情歌 --styles '["pop","rock"]' --n 1 --verbose
+run_case aud-mureka-02 server "field:gender"                "generation --lyrics --gender" \
   "$THCLI" +gen wand/mureka-music/generation --model mureka-music-v9 --prompt 清新民谣 --lyrics '[Verse] 夏天的风' --gender female --n 1 --verbose
 run_case aud-mureka-03 server "field:n"                     "mureka --n" \
   "$THCLI" +gen wand/mureka-music/generation --model mureka-music-v9 --lyrics '[Verse] 夏天的风' --n 1 --verbose
-run_case aud-mureka-05 local  "fail:--lyrics 必填"          "mureka 只传提示词本地拦（只支持歌词成曲）" \
-  "$THCLI" +gen wand/mureka-music/generation --model mureka-music-v9 --prompt 夏日情歌 --styles '["pop","rock"]' --n 1
-run_case aud-mureka-01 server "field:styles"                "mureka --styles" \
-  "$THCLI" +gen wand/mureka-music/generation --model mureka-music-v9 --lyrics '[Verse] 夏天的风' --styles '["r&b"]' --n 1 --verbose
+run_case aud-mureka-05 local  "fail:--lyrics 必填"          "generation 只传提示词本地拦（歌词成曲需 lyrics）" \
+  "$THCLI" +gen wand/mureka-music/generation --model mureka-music-v9 --prompt 夏日情歌 --n 1
+run_case aud-mureka-06 server "field:prompt"                "instrumental 纯音乐" \
+  "$THCLI" +gen wand/mureka-music/instrumental-generation --model mureka-music-v9 --prompt 'lo-fi, cozy, warm piano' --n 1 --verbose
 run_case aud-mureka-07 local "fail:--lyrics 必填"           "mureka 缺歌词" \
   "$THCLI" +gen wand/mureka-music/generation --model mureka-music-v9
+run_case aud-mureka-08 body   "field:prompt"                "easy 最小调用（--prompt 必填）" \
+  "$THCLI" +gen wand/mureka-music/easy-generation --model mureka-music-v9 --prompt 明亮夏日 --n 1 --verbose
+run_case aud-mureka-09 local  "fail:unknown option"         "generation 无 --styles（已挪到 easy）" \
+  "$THCLI" +gen wand/mureka-music/generation --model mureka-music-v9 --lyrics '[Verse] x' --styles '["pop"]' --n 1
 
 # ================= 通用命令 =================
 echo "-- 通用 --"
@@ -463,7 +477,7 @@ run_case cplx-tts-01 server "field:voice_modify" "TTS 全参数（voice + modify
 run_case cplx-h3-01 server "field:reference_video" "minimax H3 多模态（首帧 + 视频参考 + 全参数）" \
   "$THCLI" +gen wand/minimax-video-v2/generation --model minimax-video-h3 \
   --content "[{\"type\":\"text\",\"text\":\"参考视频风格\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"$FACE_URL\"},\"role\":\"reference_image\"},{\"type\":\"video_url\",\"video_url\":{\"url\":\"$H3VID_URL\"},\"role\":\"reference_video\"}]" \
-  --extra '{"prompt_expansion_mode":"quality"}' --aigc-watermark true --duration 6 --resolution 768P --no-wait --verbose
+  --aigc-watermark true --duration 6 --resolution 768P --no-wait --verbose
 
 run_case cplx-omni-01 server "field:base_video" "kling omni 编辑（base_video + settings）" \
   "$THCLI" +gen wand/kling/omni-video --model kling-video-v3-omni \
@@ -475,8 +489,8 @@ run_case cplx-omni-01 server "field:base_video" "kling omni 编辑（base_video 
 echo "-- real（真实素材端到端生成，扣费）--"
 R_OUT=${R_OUT:-/tmp/thcli-real-out}; mkdir -p "$R_OUT"
 # 图像
-run_case real-img-01  real ok "hy-image-v3 文生图" \
-  "$THCLI" +gen wand/hunyuan-image/v3-generation --model hy-image-v3 --prompt 一只柴犬在草地上 --output "$R_OUT/real-img-01"
+run_case real-img-01  real ok "hidream 文生图" \
+  "$THCLI" +gen wand/hidream-image/images/generations --model hidream-image-o1-1.5 --prompt 一只柴犬在草地上 --output "$R_OUT/real-img-01"
 run_case real-img-02  real ok "seedream 本地参考图编辑" \
   "$THCLI" +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 把这只猫改成水彩画风格 --images "$CAT" --output "$R_OUT/real-img-02"
 run_case real-img-03  real ok "kling-image-o1 多图融合" \
@@ -508,7 +522,7 @@ run_case real-vid-11  real ok "wand-video 首帧 URL" \
 run_case real-3d-01   real ok "hy-3d 本地商品图生 3D" \
   "$THCLI" +gen api/3d/submit --model hy-3d-3.1 --image-base64 "$SNEAKER" --no-wait
 run_case real-pano-01 real ok "world2 全景（房间图）" \
-  "$THCLI" +gen wand/hunyuan-image/world2-panorama --model hy-world2-panorama --prompt 温馨的客厅 --images "$ROOM_URL" --output "$R_OUT/real-pano-01"
+  "$THCLI" +gen wand/hunyuan-image/world2-panorama --model hy-world2-panorama --prompt 温馨的客厅 --image-url "$ROOM_URL" --output "$R_OUT/real-pano-01"
 run_case real-scene-01 real ok "world2 3D 场景（庭院图）" \
   "$THCLI" +gen wand/hunyuan-video/world2-scene --model hy-world2-scene --image-url "$COURT_URL" --no-wait
 # 语音
@@ -516,12 +530,23 @@ run_case real-asr-01  real ok "ASR 同步（本地中文 10s）" \
   "$THCLI" +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --data "$WAV" --output "$R_OUT/real-asr-01"
 run_case real-asr-02  real ok "ASR 异步字幕（中文 30s URL）" \
   "$THCLI" +gen wand/asrproxy/async_create --model hy-asr-3.0-preview --input-url "$WAV30_URL" --subtitle-format srt --no-wait
+run_case real-tenlai-01 real ok "天籁 ASR 异步转写（中文 30s URL）" \
+  "$THCLI" +gen tenlai/asrproxy/create_rec_task --input-url "$WAV30_URL" --output "$R_OUT/real-tenlai-01"
 run_case real-tts-01  real ok "TTS 合成" \
   "$THCLI" +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 你好世界 --voice-setting '{"voice_id":"male-qn-qingse"}' --output "$R_OUT/real-tts-01"
 run_case real-clone-01 real ok "声音复刻（本地 6s 参考音）" \
   "$THCLI" +gen wand/minimax-tts/sync_clone --model minimax-voice-clone --audio-data "$REF" --voice-id "thcli_test_$(date +%m%d%H%M%S)" --output "$R_OUT/real-clone-01"
 run_case real-dub-01  real ok "AI 配音（中文视频 → 英文）" \
   "$THCLI" +gen wand/dubbing/async_generation --model wand-dubbing-clone-v1 --input-url "$DUB_URL" --dst-language en --no-wait
+run_case real-mureka-01 real ok "Mureka 歌词成曲（n=1）" \
+  "$THCLI" +gen wand/mureka-music/generation --model mureka-music-v9 --prompt "pop, emotional" --lyrics '[Verse]
+夜色里的城市灯火
+[Chorus]
+灯火 照亮我' --n 1 --output "$R_OUT/real-mureka-01"
+run_case real-mureka-02 real ok "Mureka 提示词成曲（easy，n=1）" \
+  "$THCLI" +gen wand/mureka-music/easy-generation --model mureka-music-v9 --prompt 一首明亮夏日氛围、带有抓耳副歌的情歌 --styles '["pop"]' --n 1 --output "$R_OUT/real-mureka-02"
+run_case real-mureka-03 real ok "Mureka 纯音乐（instrumental，n=1）" \
+  "$THCLI" +gen wand/mureka-music/instrumental-generation --model mureka-music-v9 --prompt "lo-fi, cozy, warm piano and soft drums" --n 1 --output "$R_OUT/real-mureka-03"
 
 # ================= res（资源链路：生成产物 → 创建资源 → 再用于生成，顺序执行，扣费） =================
 # 依赖：real-img-01/02 的产物图（创建主体）与 6s 参考音素材（创建音色，Kling 要求参考音频 ≥5s）；体现「生成的资源用于生成其他内容」
@@ -543,7 +568,7 @@ if [ "$MODE" = all ] && [ "$DRY_RUN" != 1 ]; then
     run_case real-res-02 real ok "kling-image-o1 用主体生成（--element-list）" \
       "$THCLI" +gen wand/kling-image/generation --model kling-image-o1 --prompt 这个人物在夕阳下的海边散步 --element-list "[{\"element_id\":\"$RES_ELEM\"}]" --no-wait
     run_case real-res-03 real ok "kling 图生视频引用主体（--contents type=element）" \
-      "$THCLI" +gen wand/kling/image-to-video --model kling-video-v3 --contents "[{\"type\":\"prompt\",\"text\":\"这个人物微笑挥手\"},{\"type\":\"element\",\"element_id\":\"$RES_ELEM\"}]" --settings '{"duration":5}' --no-wait
+      "$THCLI" +gen wand/kling/image-to-video --model kling-video-v3 --contents "[{\"type\":\"prompt\",\"text\":\"这个人物微笑挥手\"},{\"type\":\"first_frame\",\"url\":\"$IMG1\"},{\"type\":\"element\",\"element_id\":\"$RES_ELEM\"}]" --settings '{"duration":5}' --no-wait
   else SKIP=$((SKIP+2)); printf '  SKIP %-16s 无 element_id（跳过 res-02/03）\n' real-res-02; fi
   if [ -n "$MP3" ]; then
     ro=$("$THCLI" +gen resource kling-voice create --input "$REF" --voice-name "thcli_e2e_voice_$(date +%m%d)" 2>&1); rc=$?
@@ -553,7 +578,7 @@ if [ "$MODE" = all ] && [ "$DRY_RUN" != 1 ]; then
   else SKIP=$((SKIP+1)); printf '  SKIP %-16s 前置产物缺失（real-tts-01）\n' real-res-04; fi
   if [ -n "$RES_VOICE" ]; then
     run_case real-res-05 real ok "kling 图生视频引用自定义音色（--contents type=voice）" \
-      "$THCLI" +gen wand/kling/image-to-video --model kling-video-v3 --contents "[{\"type\":\"prompt\",\"text\":\"用复刻的音色说：欢迎观看\"},{\"type\":\"first_frame\",\"url\":\"$CAT\"},{\"type\":\"voice\",\"voice_id\":\"$RES_VOICE\"}]" --settings '{"duration":5,"audio":"native"}' --no-wait
+      "$THCLI" +gen wand/kling/image-to-video --model kling-video-v2.6 --contents "[{\"type\":\"prompt\",\"text\":\"用 @1 的音色说：欢迎观看\"},{\"type\":\"first_frame\",\"url\":\"$CAT\"},{\"type\":\"voice\",\"voice_id\":\"$RES_VOICE\",\"id\":\"1\"}]" --settings '{"duration":5,"audio":"native","resolution":"1080p"}' --no-wait
   fi
   # 收尾：真实删除刚创建的资源（云端写操作）
   if [ -n "$RES_ELEM" ]; then
@@ -601,10 +626,12 @@ run_case doc-err-06    local ok "未收录码 999999" \
   "$THCLI" doctor error 999999
 run_case doc-err-07    local "fail:未知厂商" "非法厂商" \
   "$THCLI" doctor error x --vendor foo
-run_case doc-model-01  local ok "doctor model（hy-image-v3）" \
-  "$THCLI" doctor model --id hy-image-v3
+run_case doc-model-01  local ok "doctor model（hy-image-v3.5-preview）" \
+  "$THCLI" doctor model --id hy-image-v3.5-preview
 run_case doc-model-02  local ok "doctor model（kling-video-v3-turbo）" \
   "$THCLI" doctor model --id kling-video-v3-turbo
+run_case doc-model-03  local ok "doctor model（tenlai-asr-v1.0，新模型进模型广场体检）" \
+  "$THCLI" doctor model --id tenlai-asr-v1.0
 
 # ================= act（models activate 遍历全部 +gen 模型，真实写操作） =================
 if [ "$MODE" = all ] && [ "$DRY_RUN" != 1 ] && [ -z "$ONLY" ]; then
@@ -635,6 +662,8 @@ fi
 echo "-- 负边界（status/tasks）--"
 run_case neg-status-01 local "fail:本机没有任务" "status 查不存在的任务" \
   "$THCLI" +gen status wand/vidu/text-to-video e2e-not-exist-999
+run_case neg-status-02 local "fail:本机没有任务" "status 查 Tenlai 不存在任务（接口路由到 POST 查询）" \
+  "$THCLI" +gen status tenlai/asrproxy/create_rec_task e2e-not-exist-999
 run_case neg-tasks-01  local "fail:--limit 需要正整数" "tasks --limit abc" \
   "$THCLI" +gen tasks --limit abc
 # activate 无参是友好提示（exit 0），run_case 的 fail 断言要求 exit≠0，改为 shell 级验证

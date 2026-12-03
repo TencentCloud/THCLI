@@ -1,7 +1,7 @@
 # +gen 测试
 
 覆盖 `thcli +gen <接口ID>`、`+gen apis`、`+gen status`、`+gen tasks` 全部命令。参数按官方调用指南（`tools/文档参数表.xlsx`、`tools/actions/`）逐字段整理：
-每个接口的参数 = 请求体顶层字段，flag 名即字段名（下划线换连字符），如 `--sequential-image-generation`。
+每个接口的参数 = 请求体顶层字段，flag 名即字段名（下划线换连字符），如 `--layer-decomposition`。
 
 ## 文件
 
@@ -14,7 +14,7 @@
 | `errors.test.ts` | 厂商错误码定位 / 码表 / 展示、按报错原文的修复建议、网关错误在 `+gen` 场景的建议与 doctor 诊断命令 | `npm test` |
 | `doctor.test.ts` | `doctor model` 诊断：服务侧可用性（模型 / 接入点 / 计费）、按量 Key 云端状态 | `npm test` |
 | `run.sh` | 端到端用例（本地校验 → 请求体断言 → 真实提交 → 等结果），规则见下文 | `bash test/gen/run.sh` |
-| `catalog.md` | 用例目录：33 个接口逐字段的用例清单与覆盖矩阵（**生成，勿手改**） | — |
+| `catalog.md` | 用例目录：42 个接口逐字段的用例清单与覆盖矩阵（**生成，勿手改**） | — |
 | `generate.ts` | 由注册表生成 `catalog.md`，以及 `skills/*/SKILL.md` 的「接口参数」章节（skill 仓库已独立时用 `SKILLS_DIR=<路径>` 指定） | `npx tsc -p tsconfig.test.json && node dist-test/test/gen/generate.js` |
 
 改了接口注册表（`src/core/gen-registry.ts`）后重跑 `generate.ts`，`catalog.md` 与 skill 参数表一起更新。
@@ -23,7 +23,7 @@
 
 - **每个字段至少 1 个正向用例**：字段进请求体。
 - **每个必填字段 1 个缺失用例**：本地报「--<flag> 必填」。
-- **每个模型专属字段 1 个适用模型用例**：其它模型传了本地报「--<flag> 仅 … 支持」（如 seedream 的 `--tools` 仅 lite、kling-image 的 `--image-list` 仅 o1/v3-omni）。
+- **每个模型专属字段 1 个适用模型用例**：其它模型传了本地报「--<flag> 仅 … 支持」（如 hy-3d 的 `--face-count` 仅 3.0/3.1、kling-image 的 `--image-list` 仅 o1/v3-omni）。
 - **只收 URL 的字段 1 个本地文件拦截用例**：本地报「只收公网 URL」。
 - **互斥 / 条件必填**（二选一、至少一个、块级约束）在 `run.sh` 与 `registry.test.ts` 里专项覆盖。
 

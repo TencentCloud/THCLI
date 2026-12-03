@@ -5,34 +5,27 @@
 
 | 类别 | 接口数 | 用例数 |
 |---|---|---|
-| [图像](#图像) | 6 | 62 |
-| [视频](#视频) | 16 | 154 |
+| [图像](#图像) | 11 | 85 |
+| [视频](#视频) | 17 | 155 |
 | [3D](#3d) | 3 | 25 |
-| [语音](#语音) | 8 | 57 |
-| **合计** | **33** | **298** |
+| [语音](#语音) | 11 | 69 |
+| **合计** | **42** | **334** |
 
 ## 图像
 
 | 接口 | 模型 | 字段（* 必填） | 用例数 |
 |---|---|---|---|
-| [wand/hunyuan-image/v3-generation](#wandhunyuan-imagev3-generation) | hy-image-v3 | *--prompt --images --size --seed --footnote --revise | 7 |
 | [wand/hunyuan-image/v35-generation](#wandhunyuan-imagev35-generation) | hy-image-v3.5-preview | *--messages --size --seed --generate-max-pixels --resize-max-pixels --session --footnote --use-search-tool | 9 |
-| [wand/si-image/generation](#wandsi-imagegeneration) | seedream-image-v5.0-pro / seedream-image-v5.0-lite / seedream-image-v5.0-flash | *--prompt --images --size --layer-decomposition --optimize-prompt-options --output-format --background --response-format --sequential-image-generation --sequential-image-generation-options --tools --watermark | 18 |
+| [wand/si-image/generation](#wandsi-imagegeneration) | seedream-image-v5.5 / seedream-image-v5.0-pro / seedream-image-v5.0-flash | *--prompt --images --size --layer-decomposition --optimize-prompt-options --output-format --background --response-format --watermark | 10 |
 | [wand/vega-images/generations](#wandvega-imagesgenerations) | wand-vega-image-lite / wand-vega-image-flash / wand-vega-image-pro / wand-vega-image-1.5-pro | *--prompt --input --size | 4 |
 | [wand/vidu-image/generation](#wandvidu-imagegeneration) | vidu-image-q2 | *--prompt --images --aspect-ratio --resolution --seed --callback-url | 7 |
 | [wand/kling-image/generation](#wandkling-imagegeneration) | kling-image-v3 / kling-image-o1 / kling-image-v3-omni | *--prompt --negative-prompt --image --image-list --element-list --aspect-ratio --resolution --n --watermark-info --result-type --series-amount | 17 |
-
-### wand/hunyuan-image/v3-generation
-
-| ID | 场景 | 命令 | 覆盖 | 预期 |
-|---|---|---|---|---|
-| img-hunyuan-image-v3-generation-01 | 最小调用 | `thcli +gen wand/hunyuan-image/v3-generation --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
-| img-hunyuan-image-v3-generation-02 | --images | `thcli +gen wand/hunyuan-image/v3-generation --prompt 猫 --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]'` | images | 请求体含 images |
-| img-hunyuan-image-v3-generation-03 | --size | `thcli +gen wand/hunyuan-image/v3-generation --prompt 猫 --size 1024x1024` | size | 请求体含 size |
-| img-hunyuan-image-v3-generation-04 | --seed | `thcli +gen wand/hunyuan-image/v3-generation --prompt 猫 --seed 42` | seed | 请求体含 seed |
-| img-hunyuan-image-v3-generation-05 | --footnote | `thcli +gen wand/hunyuan-image/v3-generation --prompt 猫 --footnote 水印` | footnote | 请求体含 footnote |
-| img-hunyuan-image-v3-generation-06 | --revise | `thcli +gen wand/hunyuan-image/v3-generation --prompt 猫 --revise true` | revise | 请求体含 revise |
-| img-hunyuan-image-v3-generation-07 | 缺 --prompt | `thcli +gen wand/hunyuan-image/v3-generation` | 必填校验 | 本地报「--prompt 必填」 |
+| [wand/kling-image/image-generation](#wandkling-imageimage-generation) | kling-image-v4 | *--contents --settings --options | 4 |
+| [wand/kling-image/long-image-generation](#wandkling-imagelong-image-generation) | kling-image-v4-long | *--contents *--settings --options | 4 |
+| [wand/hidream-image/images/generations](#wandhidream-imageimagesgenerations) | hidream-image-o1-1.5 | *--prompt --size | 3 |
+| [wand/hidream-image/images/edits](#wandhidream-imageimagesedits) | hidream-image-o1-1.5-edit | *--prompt *--images --size | 4 |
+| [wand/minimax-image/generation](#wandminimax-imagegeneration) | minimax-image-h3 / minimax-image-h3-highspeed | *--prompt --n --size --aspect-ratio --image-area --output-format --response-format --output-compression --aigc-watermark --disable-prompt-enhanced | 11 |
+| [wand/minimax-image/edits](#wandminimax-imageedits) | minimax-image-h3 / minimax-image-h3-highspeed | --images *--prompt --n --size --aspect-ratio --image-area --output-format --response-format --output-compression --aigc-watermark --disable-prompt-enhanced | 12 |
 
 ### wand/hunyuan-image/v35-generation
 
@@ -41,7 +34,7 @@
 | img-hunyuan-image-v35-generation-01 | 最小调用 | `thcli +gen wand/hunyuan-image/v35-generation --messages '[{"role":"user","content":[{"type":"text","text":"猫"}]}]'` | 必填字段 | 请求体含全部必填字段 |
 | img-hunyuan-image-v35-generation-02 | --size | `thcli +gen wand/hunyuan-image/v35-generation --messages '[{"role":"user","content":[{"type":"text","text":"猫"}]}]' --size 1024x1024` | size | 请求体含 size |
 | img-hunyuan-image-v35-generation-03 | --seed | `thcli +gen wand/hunyuan-image/v35-generation --messages '[{"role":"user","content":[{"type":"text","text":"猫"}]}]' --seed 42` | seed | 请求体含 seed |
-| img-hunyuan-image-v35-generation-04 | --generate-max-pixels | `thcli +gen wand/hunyuan-image/v35-generation --messages '[{"role":"user","content":[{"type":"text","text":"猫"}]}]' --generate-max-pixels 1048576` | generate_max_pixels | 请求体含 generate_max_pixels |
+| img-hunyuan-image-v35-generation-04 | --generate-max-pixels | `thcli +gen wand/hunyuan-image/v35-generation --messages '[{"role":"user","content":[{"type":"text","text":"猫"}]}]' --generate-max-pixels 1` | generate_max_pixels | 请求体含 generate_max_pixels |
 | img-hunyuan-image-v35-generation-05 | --resize-max-pixels | `thcli +gen wand/hunyuan-image/v35-generation --messages '[{"role":"user","content":[{"type":"text","text":"猫"}]}]' --resize-max-pixels 1` | resize_max_pixels | 请求体含 resize_max_pixels |
 | img-hunyuan-image-v35-generation-06 | --session | `thcli +gen wand/hunyuan-image/v35-generation --messages '[{"role":"user","content":[{"type":"text","text":"猫"}]}]' --session sess-001` | session | 请求体含 session |
 | img-hunyuan-image-v35-generation-07 | --footnote | `thcli +gen wand/hunyuan-image/v35-generation --messages '[{"role":"user","content":[{"type":"text","text":"猫"}]}]' --footnote 水印` | footnote | 请求体含 footnote |
@@ -52,24 +45,16 @@
 
 | ID | 场景 | 命令 | 覆盖 | 预期 |
 |---|---|---|---|---|
-| img-si-image-generation-01 | 最小调用 | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
-| img-si-image-generation-02 | --images | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]'` | images | 请求体含 images |
-| img-si-image-generation-03 | --size | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --size 1024x1024` | size | 请求体含 size |
-| img-si-image-generation-04 | --layer-decomposition | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --layer-decomposition true` | layer_decomposition | 请求体含 layer_decomposition |
-| img-si-image-generation-05 | --optimize-prompt-options | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --optimize-prompt-options '{"mode":"standard"}'` | optimize_prompt_options | 请求体含 optimize_prompt_options |
-| img-si-image-generation-06 | --output-format | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --output-format png` | output_format | 请求体含 output_format |
-| img-si-image-generation-07 | --background | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --background transparent` | background | 请求体含 background |
-| img-si-image-generation-08 | --response-format | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --response-format url` | response_format | 请求体含 response_format |
-| img-si-image-generation-09 | --sequential-image-generation | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-lite --prompt 猫 --sequential-image-generation auto` | sequential_image_generation | 请求体含 sequential_image_generation |
-| img-si-image-generation-10 | --sequential-image-generation-options | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-lite --prompt 猫 --sequential-image-generation-options '{"max_images":1}'` | sequential_image_generation_options | 请求体含 sequential_image_generation_options |
-| img-si-image-generation-11 | --tools | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-lite --prompt 猫 --tools '{"type":"web_search"}'` | tools | 请求体含 tools |
-| img-si-image-generation-12 | --watermark | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --watermark true` | watermark | 请求体含 watermark |
-| img-si-image-generation-13 | 缺 --prompt | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro` | 必填校验 | 本地报「--prompt 必填」 |
-| img-si-image-generation-14 | seedream-image-v5.0-lite 传 --layer-decomposition | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-lite --prompt 猫 --layer-decomposition true` | 适用模型 | 本地报「仅 seedream-image-v5.0-pro / seedream-image-v5.0-flash 支持」 |
-| img-si-image-generation-15 | seedream-image-v5.0-lite 传 --background | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-lite --prompt 猫 --background transparent` | 适用模型 | 本地报「仅 seedream-image-v5.0-pro / seedream-image-v5.0-flash 支持」 |
-| img-si-image-generation-16 | seedream-image-v5.0-pro 传 --sequential-image-generation | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --sequential-image-generation auto` | 适用模型 | 本地报「仅 seedream-image-v5.0-lite 支持」 |
-| img-si-image-generation-17 | seedream-image-v5.0-pro 传 --sequential-image-generation-options | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --sequential-image-generation-options '{"max_images":1}'` | 适用模型 | 本地报「仅 seedream-image-v5.0-lite 支持」 |
-| img-si-image-generation-18 | seedream-image-v5.0-pro 传 --tools | `thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt 猫 --tools '{"type":"web_search"}'` | 适用模型 | 本地报「仅 seedream-image-v5.0-lite 支持」 |
+| img-si-image-generation-01 | 最小调用 | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
+| img-si-image-generation-02 | --images | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫 --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]'` | images | 请求体含 images |
+| img-si-image-generation-03 | --size | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫 --size 1024x1024` | size | 请求体含 size |
+| img-si-image-generation-04 | --layer-decomposition | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫 --layer-decomposition true` | layer_decomposition | 请求体含 layer_decomposition |
+| img-si-image-generation-05 | --optimize-prompt-options | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫 --optimize-prompt-options '{"mode":"standard"}'` | optimize_prompt_options | 请求体含 optimize_prompt_options |
+| img-si-image-generation-06 | --output-format | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫 --output-format png` | output_format | 请求体含 output_format |
+| img-si-image-generation-07 | --background | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫 --background transparent` | background | 请求体含 background |
+| img-si-image-generation-08 | --response-format | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫 --response-format url` | response_format | 请求体含 response_format |
+| img-si-image-generation-09 | --watermark | `thcli +gen wand/si-image/generation --model seedream-image-v5.5 --prompt 猫 --watermark true` | watermark | 请求体含 watermark |
+| img-si-image-generation-10 | 缺 --prompt | `thcli +gen wand/si-image/generation --model seedream-image-v5.5` | 必填校验 | 本地报「--prompt 必填」 |
 
 ### wand/vega-images/generations
 
@@ -106,34 +91,103 @@
 | img-kling-image-generation-08 | --n | `thcli +gen wand/kling-image/generation --model kling-image-v3 --prompt 猫 --n 2` | n | 请求体含 n |
 | img-kling-image-generation-09 | --watermark-info | `thcli +gen wand/kling-image/generation --model kling-image-v3 --prompt 猫 --watermark-info '{"enabled":true}'` | watermark_info | 请求体含 watermark_info |
 | img-kling-image-generation-10 | --result-type | `thcli +gen wand/kling-image/generation --model kling-image-o1 --prompt 猫 --result-type single` | result_type | 请求体含 result_type |
-| img-kling-image-generation-11 | --series-amount | `thcli +gen wand/kling-image/generation --model kling-image-v3-omni --prompt 猫 --series-amount 4` | series_amount | 请求体含 series_amount |
+| img-kling-image-generation-11 | --series-amount | `thcli +gen wand/kling-image/generation --model kling-image-v3-omni --prompt 猫 --series-amount 2` | series_amount | 请求体含 series_amount |
 | img-kling-image-generation-12 | 缺 --prompt | `thcli +gen wand/kling-image/generation --model kling-image-v3` | 必填校验 | 本地报「--prompt 必填」 |
 | img-kling-image-generation-13 | kling-image-o1 传 --negative-prompt | `thcli +gen wand/kling-image/generation --model kling-image-o1 --prompt 猫 --negative-prompt x` | 适用模型 | 本地报「仅 kling-image-v3 支持」 |
 | img-kling-image-generation-14 | kling-image-o1 传 --image | `thcli +gen wand/kling-image/generation --model kling-image-o1 --prompt 猫 --image ../assets/images/cat-window.jpg` | 适用模型 | 本地报「仅 kling-image-v3 支持」 |
 | img-kling-image-generation-15 | kling-image-v3 传 --image-list | `thcli +gen wand/kling-image/generation --model kling-image-v3 --prompt 猫 --image-list '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]'` | 适用模型 | 本地报「仅 kling-image-o1 / kling-image-v3-omni 支持」 |
 | img-kling-image-generation-16 | kling-image-v3 传 --result-type | `thcli +gen wand/kling-image/generation --model kling-image-v3 --prompt 猫 --result-type single` | 适用模型 | 本地报「仅 kling-image-o1 / kling-image-v3-omni 支持」 |
-| img-kling-image-generation-17 | kling-image-v3 传 --series-amount | `thcli +gen wand/kling-image/generation --model kling-image-v3 --prompt 猫 --series-amount 4` | 适用模型 | 本地报「仅 kling-image-v3-omni 支持」 |
+| img-kling-image-generation-17 | kling-image-v3 传 --series-amount | `thcli +gen wand/kling-image/generation --model kling-image-v3 --prompt 猫 --series-amount 2` | 适用模型 | 本地报「仅 kling-image-v3-omni 支持」 |
+
+### wand/kling-image/image-generation
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| img-kling-image-image-generation-01 | 最小调用 | `thcli +gen wand/kling-image/image-generation --contents '[{"type":"prompt","text":"猫"}]'` | 必填字段 | 请求体含全部必填字段 |
+| img-kling-image-image-generation-02 | --settings | `thcli +gen wand/kling-image/image-generation --contents '[{"type":"prompt","text":"猫"}]' --settings '{"result_type":"single"}'` | settings | 请求体含 settings |
+| img-kling-image-image-generation-03 | --options | `thcli +gen wand/kling-image/image-generation --contents '[{"type":"prompt","text":"猫"}]' --options '{"watermark_info":{"enabled":true}}'` | options | 请求体含 options |
+| img-kling-image-image-generation-04 | 缺 --contents | `thcli +gen wand/kling-image/image-generation` | 必填校验 | 本地报「--contents 必填」 |
+
+### wand/kling-image/long-image-generation
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| img-kling-image-long-image-generation-01 | 最小调用 | `thcli +gen wand/kling-image/long-image-generation --contents '[{"type":"prompt","text":"为 @product 设计电商详情页长图"},{"type":"refer_image","url":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","id":"product"}]' --settings '{"skill":"ecommerce","length":"medium"}'` | 必填字段 | 请求体含全部必填字段 |
+| img-kling-image-long-image-generation-02 | --options | `thcli +gen wand/kling-image/long-image-generation --contents '[{"type":"prompt","text":"为 @product 设计电商详情页长图"},{"type":"refer_image","url":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","id":"product"}]' --settings '{"skill":"ecommerce","length":"medium"}' --options '{"watermark_info":{"enabled":true}}'` | options | 请求体含 options |
+| img-kling-image-long-image-generation-03 | 缺 --contents | `thcli +gen wand/kling-image/long-image-generation --settings '{"skill":"ecommerce","length":"medium"}'` | 必填校验 | 本地报「--contents 必填」 |
+| img-kling-image-long-image-generation-04 | 缺 --settings | `thcli +gen wand/kling-image/long-image-generation --contents '[{"type":"prompt","text":"为 @product 设计电商详情页长图"},{"type":"refer_image","url":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","id":"product"}]'` | 必填校验 | 本地报「--settings 必填」 |
+
+### wand/hidream-image/images/generations
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| img-hidream-image-images-generations-01 | 最小调用 | `thcli +gen wand/hidream-image/images/generations --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
+| img-hidream-image-images-generations-02 | --size | `thcli +gen wand/hidream-image/images/generations --prompt 猫 --size 2048x2048` | size | 请求体含 size |
+| img-hidream-image-images-generations-03 | 缺 --prompt | `thcli +gen wand/hidream-image/images/generations` | 必填校验 | 本地报「--prompt 必填」 |
+
+### wand/hidream-image/images/edits
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| img-hidream-image-images-edits-01 | 最小调用 | `thcli +gen wand/hidream-image/images/edits --prompt 猫 --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]'` | 必填字段 | 请求体含全部必填字段 |
+| img-hidream-image-images-edits-02 | --size | `thcli +gen wand/hidream-image/images/edits --prompt 猫 --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --size 2048x2048` | size | 请求体含 size |
+| img-hidream-image-images-edits-03 | 缺 --prompt | `thcli +gen wand/hidream-image/images/edits --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]'` | 必填校验 | 本地报「--prompt 必填」 |
+| img-hidream-image-images-edits-04 | 缺 --images | `thcli +gen wand/hidream-image/images/edits --prompt 猫` | 必填校验 | 本地报「--images 必填」 |
+
+### wand/minimax-image/generation
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| img-minimax-image-generation-01 | 最小调用 | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
+| img-minimax-image-generation-02 | --n | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --n 2` | n | 请求体含 n |
+| img-minimax-image-generation-03 | --size | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --size 1024x1024` | size | 请求体含 size |
+| img-minimax-image-generation-04 | --aspect-ratio | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --aspect-ratio 16:9` | aspect_ratio | 请求体含 aspect_ratio |
+| img-minimax-image-generation-05 | --image-area | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --image-area 1K` | area | 请求体含 area |
+| img-minimax-image-generation-06 | --output-format | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --output-format jpeg` | output_format | 请求体含 output_format |
+| img-minimax-image-generation-07 | --response-format | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --response-format url` | response_format | 请求体含 response_format |
+| img-minimax-image-generation-08 | --output-compression | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --output-compression 1` | output_compression | 请求体含 output_compression |
+| img-minimax-image-generation-09 | --aigc-watermark | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --aigc-watermark true` | aigc_watermark | 请求体含 aigc_watermark |
+| img-minimax-image-generation-10 | --disable-prompt-enhanced | `thcli +gen wand/minimax-image/generation --model minimax-image-h3 --prompt 猫 --disable-prompt-enhanced true` | disable_prompt_enhanced | 请求体含 disable_prompt_enhanced |
+| img-minimax-image-generation-11 | 缺 --prompt | `thcli +gen wand/minimax-image/generation --model minimax-image-h3` | 必填校验 | 本地报「--prompt 必填」 |
+
+### wand/minimax-image/edits
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| img-minimax-image-edits-01 | 最小调用 | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
+| img-minimax-image-edits-02 | --images | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --images '[{"image_url":"x"}]'` | images | 请求体含 images |
+| img-minimax-image-edits-03 | --n | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --n 2` | n | 请求体含 n |
+| img-minimax-image-edits-04 | --size | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --size 1024x1024` | size | 请求体含 size |
+| img-minimax-image-edits-05 | --aspect-ratio | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --aspect-ratio 16:9` | aspect_ratio | 请求体含 aspect_ratio |
+| img-minimax-image-edits-06 | --image-area | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --image-area 1K` | area | 请求体含 area |
+| img-minimax-image-edits-07 | --output-format | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --output-format jpeg` | output_format | 请求体含 output_format |
+| img-minimax-image-edits-08 | --response-format | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --response-format url` | response_format | 请求体含 response_format |
+| img-minimax-image-edits-09 | --output-compression | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --output-compression 1` | output_compression | 请求体含 output_compression |
+| img-minimax-image-edits-10 | --aigc-watermark | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --aigc-watermark true` | aigc_watermark | 请求体含 aigc_watermark |
+| img-minimax-image-edits-11 | --disable-prompt-enhanced | `thcli +gen wand/minimax-image/edits --model minimax-image-h3 --prompt 猫 --disable-prompt-enhanced true` | disable_prompt_enhanced | 请求体含 disable_prompt_enhanced |
+| img-minimax-image-edits-12 | 缺 --prompt | `thcli +gen wand/minimax-image/edits --model minimax-image-h3` | 必填校验 | 本地报「--prompt 必填」 |
 
 ## 视频
 
 | 接口 | 模型 | 字段（* 必填） | 用例数 |
 |---|---|---|---|
 | [wand/hunyuan-video/generation](#wandhunyuan-videogeneration) | hy-video-v1.5 | --prompt --negative-prompt --image --image-url --n --duration --aspect-ratio --resolution --revise --moderation --seed --footnote | 14 |
-| [wand/kling/text-to-video](#wandklingtext-to-video) | kling-video-v3 / kling-video-v3-turbo / kling-video-v2.6 / kling-video-v2.5-turbo | *--prompt --settings --options | 4 |
-| [wand/kling/image-to-video](#wandklingimage-to-video) | kling-video-v3 / kling-video-v3-turbo / kling-video-v2.6 / kling-video-v2.5-turbo | *--contents --settings --options | 4 |
-| [wand/kling/omni-video](#wandklingomni-video) | kling-video-v3-omni / kling-video-o1 | *--contents --settings --options | 4 |
+| [wand/kling/text-to-video](#wandklingtext-to-video) | kling-video-v4 / kling-video-v4-flash / kling-video-v3 / kling-video-v3-turbo / kling-video-v2.6 / kling-video-v2.5-turbo | *--prompt --settings --options | 4 |
+| [wand/kling/image-to-video](#wandklingimage-to-video) | kling-video-v4 / kling-video-v4-flash / kling-video-v3 / kling-video-v3-turbo / kling-video-v2.6 / kling-video-v2.5-turbo | *--contents --settings --options | 4 |
+| [wand/kling/omni-video](#wandklingomni-video) | kling-video-v4 / kling-video-v4-flash / kling-video-v3-omni / kling-video-o1 | *--contents --settings --options | 4 |
 | [wand/kling/motion-control](#wandklingmotion-control) | kling-video-motion-control-v3.0 / kling-video-motion-control-v2.6 | *--contents *--settings --options | 4 |
-| [wand/vidu/text-to-video](#wandvidutext-to-video) | vidu-video-q3-turbo / vidu-video-q3-pro / vidu-video-q2 | *--prompt --style --duration --aspect-ratio --resolution --movement-amplitude --bgm --audio --audio-type --seed --payload --watermark --wm-position --wm-url | 15 |
-| [wand/vidu/image-to-video](#wandviduimage-to-video) | vidu-video-q4-preview / vidu-video-q3-turbo / vidu-video-q3-pro / vidu-video-q2-pro / vidu-video-q2-turbo | *--images --prompt --audio --audio-type --voice-id --is-rec --bgm --duration --resolution --movement-amplitude --seed --payload --watermark --wm-position --wm-url | 16 |
-| [wand/vidu/start-end-to-video](#wandvidustart-end-to-video) | vidu-video-q3-turbo / vidu-video-q3-pro / vidu-video-q2-pro / vidu-video-q2-turbo | *--images --prompt --is-rec --duration --resolution --movement-amplitude --audio --bgm --seed --payload --watermark --wm-position --wm-url | 14 |
-| [wand/vidu/reference-to-video](#wandvidureference-to-video) | vidu-video-q4-preview / vidu-video-q3-turbo / vidu-video-q3 / vidu-video-q2 / vidu-video-q2-pro | --subjects --images --videos *--prompt --auto-subjects --audio --audio-type --duration --aspect-ratio --resolution --movement-amplitude --bgm --seed --payload --watermark --wm-position --wm-url | 20 |
-| [wand/pixverse/text-to-video](#wandpixversetext-to-video) | pixverse-video-v6.0 / pixverse-video-c1 / pixverse-video-v5.6 | *--prompt *--duration *--quality --aspect-ratio --camera-movement --seed --generate-audio-switch --generate-multi-clip-switch | 10 |
-| [wand/pixverse/image-to-video](#wandpixverseimage-to-video) | pixverse-video-v6.0 / pixverse-video-c1 / pixverse-video-v5.6 | *--img-id --img-ids *--prompt *--duration *--quality --camera-movement --seed --generate-audio-switch --generate-multi-clip-switch | 11 |
+| [wand/vidu/text-to-video](#wandvidutext-to-video) | vidu-video-q3-turbo / vidu-video-q3-pro / vidu-video-q2 | *--prompt --style --duration --aspect-ratio --resolution --movement-amplitude --bgm --audio --audio-type --seed --payload --watermark --wm-url | 14 |
+| [wand/vidu/image-to-video](#wandviduimage-to-video) | vidu-video-q4-preview / vidu-video-q3-turbo / vidu-video-q3-pro / vidu-video-q2-pro / vidu-video-q2-turbo | *--images --prompt --audio --audio-type --voice-id --is-rec --bgm --duration --resolution --movement-amplitude --seed --payload --watermark --wm-url | 15 |
+| [wand/vidu/start-end-to-video](#wandvidustart-end-to-video) | vidu-video-q3-turbo / vidu-video-q3-pro / vidu-video-q2-pro / vidu-video-q2-turbo | *--images --prompt --is-rec --duration --resolution --movement-amplitude --audio --bgm --seed --payload --watermark --wm-url | 13 |
+| [wand/vidu/reference-to-video](#wandvidureference-to-video) | vidu-video-q4-preview / vidu-video-q3-turbo / vidu-video-q3 / vidu-video-q2-pro / vidu-video-q2 | --subjects --images --videos *--prompt --auto-subjects --audio --audio-type --duration --aspect-ratio --resolution --movement-amplitude --bgm --seed --payload --watermark --wm-url | 18 |
+| [wand/pixverse/text-to-video](#wandpixversetext-to-video) | pixverse-video-v6.0 / pixverse-video-v6.0-max / pixverse-video-c1 / pixverse-video-v5.6 | *--prompt *--duration *--quality --aspect-ratio --camera-movement --seed --generate-audio-switch --generate-multi-clip-switch | 10 |
+| [wand/pixverse/image-to-video](#wandpixverseimage-to-video) | pixverse-video-v6.0 / pixverse-video-v6.0-max / pixverse-video-c1 / pixverse-video-v5.6 | *--img-id --img-ids *--prompt *--duration *--quality --camera-movement --seed --generate-audio-switch --generate-multi-clip-switch | 12 |
 | [wand/pixverse/start-end-to-video](#wandpixversestart-end-to-video) | pixverse-video-v6.0 / pixverse-video-c1 / pixverse-video-v5.6 | *--prompt *--first-frame-img *--last-frame-img *--duration *--quality --seed --generate-audio-switch | 8 |
 | [wand/pixverse/reference-to-video](#wandpixversereference-to-video) | pixverse-video-v6.0 / pixverse-video-c1 / pixverse-video-v5.6 | *--image-references *--prompt *--duration *--quality --aspect-ratio --generate-audio-switch --seed | 8 |
-| [wand/minimax-video/generation](#wandminimax-videogeneration) | minimax-video-v2.3 / minimax-video-v2.3-fast | --prompt --prompt-optimizer --fast-pretreatment --duration --resolution --aigc-watermark --first-frame-image | 8 |
-| [wand/minimax-video-v2/generation](#wandminimax-video-v2generation) | minimax-video-h3 / minimax-video-h3-max | *--content *--resolution *--duration --ratio --aigc-watermark --extra | 7 |
-| [wand/vega-videos/tasks](#wandvega-videostasks) | wand-vega-video-1.0-lite | *--content --resolution --ratio --duration --options | 7 |
+| [wand/minimax-video/generation](#wandminimax-videogeneration) | minimax-video-v2.3 / minimax-video-v2.3-fast | --prompt --prompt-optimizer --fast-pretreatment --duration --resolution --aigc-watermark --first-frame-image --last-frame-image | 10 |
+| [wand/minimax-video-v2/generation](#wandminimax-video-v2generation) | minimax-video-h3 / minimax-video-h3-highspeed / minimax-video-h3-lite / minimax-video-h3-max | *--content *--resolution *--duration --ratio --aigc-watermark --extra | 7 |
+| [wand/vega-videos/tasks](#wandvega-videostasks) | wand-vega-video-1.0-lite | *--content --resolution --ratio --duration --options | 6 |
+| [wand/videos/previs](#wandvideosprevis) | wand-vega-previs-1.0-pro / wand-vega-previs-1.0-flash / wand-vega-previs-1.0-lite | *--contents --settings | 4 |
 
 ### wand/hunyuan-video/generation
 
@@ -158,28 +212,28 @@
 
 | ID | 场景 | 命令 | 覆盖 | 预期 |
 |---|---|---|---|---|
-| vid-kling-text-to-video-01 | 最小调用 | `thcli +gen wand/kling/text-to-video --model kling-video-v3 --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
-| vid-kling-text-to-video-02 | --settings | `thcli +gen wand/kling/text-to-video --model kling-video-v3 --prompt 猫 --settings '{"resolution":"x"}'` | settings | 请求体含 settings |
-| vid-kling-text-to-video-03 | --options | `thcli +gen wand/kling/text-to-video --model kling-video-v3 --prompt 猫 --options '{"external_task_id":"x"}'` | options | 请求体含 options |
-| vid-kling-text-to-video-04 | 缺 --prompt | `thcli +gen wand/kling/text-to-video --model kling-video-v3` | 必填校验 | 本地报「--prompt 必填」 |
+| vid-kling-text-to-video-01 | 最小调用 | `thcli +gen wand/kling/text-to-video --model kling-video-v4 --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
+| vid-kling-text-to-video-02 | --settings | `thcli +gen wand/kling/text-to-video --model kling-video-v4 --prompt 猫 --settings '{"resolution":"720p"}'` | settings | 请求体含 settings |
+| vid-kling-text-to-video-03 | --options | `thcli +gen wand/kling/text-to-video --model kling-video-v4 --prompt 猫 --options '{"external_task_id":"x"}'` | options | 请求体含 options |
+| vid-kling-text-to-video-04 | 缺 --prompt | `thcli +gen wand/kling/text-to-video --model kling-video-v4` | 必填校验 | 本地报「--prompt 必填」 |
 
 ### wand/kling/image-to-video
 
 | ID | 场景 | 命令 | 覆盖 | 预期 |
 |---|---|---|---|---|
-| vid-kling-image-to-video-01 | 最小调用 | `thcli +gen wand/kling/image-to-video --model kling-video-v3 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]'` | 必填字段 | 请求体含全部必填字段 |
-| vid-kling-image-to-video-02 | --settings | `thcli +gen wand/kling/image-to-video --model kling-video-v3 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]' --settings '{"resolution":"x"}'` | settings | 请求体含 settings |
-| vid-kling-image-to-video-03 | --options | `thcli +gen wand/kling/image-to-video --model kling-video-v3 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]' --options '{"external_task_id":"x"}'` | options | 请求体含 options |
-| vid-kling-image-to-video-04 | 缺 --contents | `thcli +gen wand/kling/image-to-video --model kling-video-v3` | 必填校验 | 本地报「--contents 必填」 |
+| vid-kling-image-to-video-01 | 最小调用 | `thcli +gen wand/kling/image-to-video --model kling-video-v4 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]'` | 必填字段 | 请求体含全部必填字段 |
+| vid-kling-image-to-video-02 | --settings | `thcli +gen wand/kling/image-to-video --model kling-video-v4 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]' --settings '{"resolution":"720p"}'` | settings | 请求体含 settings |
+| vid-kling-image-to-video-03 | --options | `thcli +gen wand/kling/image-to-video --model kling-video-v4 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]' --options '{"external_task_id":"x"}'` | options | 请求体含 options |
+| vid-kling-image-to-video-04 | 缺 --contents | `thcli +gen wand/kling/image-to-video --model kling-video-v4` | 必填校验 | 本地报「--contents 必填」 |
 
 ### wand/kling/omni-video
 
 | ID | 场景 | 命令 | 覆盖 | 预期 |
 |---|---|---|---|---|
-| vid-kling-omni-video-01 | 最小调用 | `thcli +gen wand/kling/omni-video --model kling-video-v3-omni --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]'` | 必填字段 | 请求体含全部必填字段 |
-| vid-kling-omni-video-02 | --settings | `thcli +gen wand/kling/omni-video --model kling-video-v3-omni --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]' --settings '{"resolution":"x"}'` | settings | 请求体含 settings |
-| vid-kling-omni-video-03 | --options | `thcli +gen wand/kling/omni-video --model kling-video-v3-omni --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]' --options '{"external_task_id":"x"}'` | options | 请求体含 options |
-| vid-kling-omni-video-04 | 缺 --contents | `thcli +gen wand/kling/omni-video --model kling-video-v3-omni` | 必填校验 | 本地报「--contents 必填」 |
+| vid-kling-omni-video-01 | 最小调用 | `thcli +gen wand/kling/omni-video --model kling-video-v4 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]'` | 必填字段 | 请求体含全部必填字段 |
+| vid-kling-omni-video-02 | --settings | `thcli +gen wand/kling/omni-video --model kling-video-v4 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]' --settings '{"resolution":"720p"}'` | settings | 请求体含 settings |
+| vid-kling-omni-video-03 | --options | `thcli +gen wand/kling/omni-video --model kling-video-v4 --contents '[{"type":"prompt","text":"猫转头"},{"type":"first_frame","url":"../assets/images/cat-window.jpg"}]' --options '{"external_task_id":"x"}'` | options | 请求体含 options |
+| vid-kling-omni-video-04 | 缺 --contents | `thcli +gen wand/kling/omni-video --model kling-video-v4` | 必填校验 | 本地报「--contents 必填」 |
 
 ### wand/kling/motion-control
 
@@ -206,9 +260,8 @@
 | vid-vidu-text-to-video-10 | --seed | `thcli +gen wand/vidu/text-to-video --model vidu-video-q3-turbo --prompt 猫 --seed 42` | seed | 请求体含 seed |
 | vid-vidu-text-to-video-11 | --payload | `thcli +gen wand/vidu/text-to-video --model vidu-video-q3-turbo --prompt 猫 --payload x` | payload | 请求体含 payload |
 | vid-vidu-text-to-video-12 | --watermark | `thcli +gen wand/vidu/text-to-video --model vidu-video-q3-turbo --prompt 猫 --watermark true` | watermark | 请求体含 watermark |
-| vid-vidu-text-to-video-13 | --wm-position | `thcli +gen wand/vidu/text-to-video --model vidu-video-q3-turbo --prompt 猫 --wm-position 1` | wm_position | 请求体含 wm_position |
-| vid-vidu-text-to-video-14 | --wm-url | `thcli +gen wand/vidu/text-to-video --model vidu-video-q3-turbo --prompt 猫 --wm-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/sneaker.png` | wm_url | 请求体含 wm_url |
-| vid-vidu-text-to-video-15 | 缺 --prompt | `thcli +gen wand/vidu/text-to-video --model vidu-video-q3-turbo` | 必填校验 | 本地报「--prompt 必填」 |
+| vid-vidu-text-to-video-13 | --wm-url | `thcli +gen wand/vidu/text-to-video --model vidu-video-q3-turbo --prompt 猫 --wm-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/sneaker.png` | wm_url | 请求体含 wm_url |
+| vid-vidu-text-to-video-14 | 缺 --prompt | `thcli +gen wand/vidu/text-to-video --model vidu-video-q3-turbo` | 必填校验 | 本地报「--prompt 必填」 |
 
 ### wand/vidu/image-to-video
 
@@ -227,9 +280,8 @@
 | vid-vidu-image-to-video-11 | --seed | `thcli +gen wand/vidu/image-to-video --model vidu-video-q4-preview --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --seed 42` | seed | 请求体含 seed |
 | vid-vidu-image-to-video-12 | --payload | `thcli +gen wand/vidu/image-to-video --model vidu-video-q4-preview --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --payload x` | payload | 请求体含 payload |
 | vid-vidu-image-to-video-13 | --watermark | `thcli +gen wand/vidu/image-to-video --model vidu-video-q4-preview --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --watermark true` | watermark | 请求体含 watermark |
-| vid-vidu-image-to-video-14 | --wm-position | `thcli +gen wand/vidu/image-to-video --model vidu-video-q4-preview --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --wm-position 1` | wm_position | 请求体含 wm_position |
-| vid-vidu-image-to-video-15 | --wm-url | `thcli +gen wand/vidu/image-to-video --model vidu-video-q4-preview --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --wm-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/sneaker.png` | wm_url | 请求体含 wm_url |
-| vid-vidu-image-to-video-16 | 缺 --images | `thcli +gen wand/vidu/image-to-video --model vidu-video-q4-preview` | 必填校验 | 本地报「--images 必填」 |
+| vid-vidu-image-to-video-14 | --wm-url | `thcli +gen wand/vidu/image-to-video --model vidu-video-q4-preview --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --wm-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/sneaker.png` | wm_url | 请求体含 wm_url |
+| vid-vidu-image-to-video-15 | 缺 --images | `thcli +gen wand/vidu/image-to-video --model vidu-video-q4-preview` | 必填校验 | 本地报「--images 必填」 |
 
 ### wand/vidu/start-end-to-video
 
@@ -246,9 +298,8 @@
 | vid-vidu-start-end-to-video-09 | --seed | `thcli +gen wand/vidu/start-end-to-video --model vidu-video-q3-turbo --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --seed 42` | seed | 请求体含 seed |
 | vid-vidu-start-end-to-video-10 | --payload | `thcli +gen wand/vidu/start-end-to-video --model vidu-video-q3-turbo --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --payload x` | payload | 请求体含 payload |
 | vid-vidu-start-end-to-video-11 | --watermark | `thcli +gen wand/vidu/start-end-to-video --model vidu-video-q3-turbo --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --watermark true` | watermark | 请求体含 watermark |
-| vid-vidu-start-end-to-video-12 | --wm-position | `thcli +gen wand/vidu/start-end-to-video --model vidu-video-q3-turbo --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --wm-position 1` | wm_position | 请求体含 wm_position |
-| vid-vidu-start-end-to-video-13 | --wm-url | `thcli +gen wand/vidu/start-end-to-video --model vidu-video-q3-turbo --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --wm-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/sneaker.png` | wm_url | 请求体含 wm_url |
-| vid-vidu-start-end-to-video-14 | 缺 --images | `thcli +gen wand/vidu/start-end-to-video --model vidu-video-q3-turbo` | 必填校验 | 本地报「--images 必填」 |
+| vid-vidu-start-end-to-video-12 | --wm-url | `thcli +gen wand/vidu/start-end-to-video --model vidu-video-q3-turbo --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]' --wm-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/sneaker.png` | wm_url | 请求体含 wm_url |
+| vid-vidu-start-end-to-video-13 | 缺 --images | `thcli +gen wand/vidu/start-end-to-video --model vidu-video-q3-turbo` | 必填校验 | 本地报「--images 必填」 |
 
 ### wand/vidu/reference-to-video
 
@@ -269,11 +320,9 @@
 | vid-vidu-reference-to-video-13 | --seed | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --images ../assets/images/portrait.jpg --seed 42` | seed | 请求体含 seed |
 | vid-vidu-reference-to-video-14 | --payload | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --images ../assets/images/portrait.jpg --payload x` | payload | 请求体含 payload |
 | vid-vidu-reference-to-video-15 | --watermark | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --images ../assets/images/portrait.jpg --watermark true` | watermark | 请求体含 watermark |
-| vid-vidu-reference-to-video-16 | --wm-position | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --images ../assets/images/portrait.jpg --wm-position 1` | wm_position | 请求体含 wm_position |
-| vid-vidu-reference-to-video-17 | --wm-url | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --images ../assets/images/portrait.jpg --wm-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/sneaker.png` | wm_url | 请求体含 wm_url |
-| vid-vidu-reference-to-video-18 | 缺 --prompt | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --images ../assets/images/portrait.jpg` | 必填校验 | 本地报「--prompt 必填」 |
-| vid-vidu-reference-to-video-19 | vidu-video-q4-preview 传 --videos | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --videos '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/videos/dance-8s.mp4"]'` | 适用模型 | 本地报「仅 vidu-video-q2-pro 支持」 |
-| vid-vidu-reference-to-video-20 | --videos 本地文件 | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --videos <含本地路径的 JSON>` | 只收 URL | 本地报「只收公网 URL」 |
+| vid-vidu-reference-to-video-16 | --wm-url | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --images ../assets/images/portrait.jpg --wm-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/sneaker.png` | wm_url | 请求体含 wm_url |
+| vid-vidu-reference-to-video-17 | 缺 --prompt | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --images ../assets/images/portrait.jpg` | 必填校验 | 本地报「--prompt 必填」 |
+| vid-vidu-reference-to-video-18 | vidu-video-q4-preview 传 --videos | `thcli +gen wand/vidu/reference-to-video --model vidu-video-q4-preview --prompt 猫 --videos '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/videos/dance-8s.mp4"]'` | 适用模型 | 本地报「仅 vidu-video-q2-pro 支持」 |
 
 ### wand/pixverse/text-to-video
 
@@ -288,7 +337,7 @@
 | vid-pixverse-text-to-video-07 | 缺 --prompt | `thcli +gen wand/pixverse/text-to-video --model pixverse-video-v6.0 --duration 5 --quality 360p` | 必填校验 | 本地报「--prompt 必填」 |
 | vid-pixverse-text-to-video-08 | 缺 --duration | `thcli +gen wand/pixverse/text-to-video --model pixverse-video-v6.0 --prompt 猫 --quality 360p` | 必填校验 | 本地报「--duration 必填」 |
 | vid-pixverse-text-to-video-09 | 缺 --quality | `thcli +gen wand/pixverse/text-to-video --model pixverse-video-v6.0 --prompt 猫 --duration 5` | 必填校验 | 本地报「--quality 必填」 |
-| vid-pixverse-text-to-video-10 | pixverse-video-c1 传 --generate-multi-clip-switch | `thcli +gen wand/pixverse/text-to-video --model pixverse-video-c1 --prompt 猫 --duration 5 --quality 360p --generate-multi-clip-switch true` | 适用模型 | 本地报「仅 pixverse-video-v6.0 支持」 |
+| vid-pixverse-text-to-video-10 | pixverse-video-v6.0-max 传 --generate-multi-clip-switch | `thcli +gen wand/pixverse/text-to-video --model pixverse-video-v6.0-max --prompt 猫 --duration 5 --quality 360p --generate-multi-clip-switch true` | 适用模型 | 本地报「仅 pixverse-video-v6.0 支持」 |
 
 ### wand/pixverse/image-to-video
 
@@ -304,7 +353,8 @@
 | vid-pixverse-image-to-video-08 | 缺 --prompt | `thcli +gen wand/pixverse/image-to-video --model pixverse-video-v6.0 --img-id ../assets/images/cat-window.jpg --duration 5 --quality 360p` | 必填校验 | 本地报「--prompt 必填」 |
 | vid-pixverse-image-to-video-09 | 缺 --duration | `thcli +gen wand/pixverse/image-to-video --model pixverse-video-v6.0 --img-id ../assets/images/cat-window.jpg --prompt 猫 --quality 360p` | 必填校验 | 本地报「--duration 必填」 |
 | vid-pixverse-image-to-video-10 | 缺 --quality | `thcli +gen wand/pixverse/image-to-video --model pixverse-video-v6.0 --img-id ../assets/images/cat-window.jpg --prompt 猫 --duration 5` | 必填校验 | 本地报「--quality 必填」 |
-| vid-pixverse-image-to-video-11 | pixverse-video-c1 传 --generate-multi-clip-switch | `thcli +gen wand/pixverse/image-to-video --model pixverse-video-c1 --img-id ../assets/images/cat-window.jpg --prompt 猫 --duration 5 --quality 360p --generate-multi-clip-switch true` | 适用模型 | 本地报「仅 pixverse-video-v6.0 支持」 |
+| vid-pixverse-image-to-video-11 | pixverse-video-v6.0-max 传 --generate-multi-clip-switch | `thcli +gen wand/pixverse/image-to-video --model pixverse-video-v6.0-max --img-id ../assets/images/cat-window.jpg --prompt 猫 --duration 5 --quality 360p --generate-multi-clip-switch true` | 适用模型 | 本地报「仅 pixverse-video-v6.0 支持」 |
+| vid-pixverse-image-to-video-12 | --img-ids 本地文件 | `thcli +gen wand/pixverse/image-to-video --model pixverse-video-v6.0 --img-id ../assets/images/cat-window.jpg --prompt 猫 --duration 5 --quality 360p --img-ids <含本地路径的 JSON>` | 只收 URL | 本地报「只收公网 URL」 |
 
 ### wand/pixverse/start-end-to-video
 
@@ -323,14 +373,14 @@
 
 | ID | 场景 | 命令 | 覆盖 | 预期 |
 |---|---|---|---|---|
-| vid-pixverse-reference-to-video-01 | 最小调用 | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"x"}]' --prompt 猫 --duration 5 --quality 360p` | 必填字段 | 请求体含全部必填字段 |
-| vid-pixverse-reference-to-video-02 | --aspect-ratio | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"x"}]' --prompt 猫 --duration 5 --quality 360p --aspect-ratio 16:9` | aspect_ratio | 请求体含 aspect_ratio |
-| vid-pixverse-reference-to-video-03 | --generate-audio-switch | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"x"}]' --prompt 猫 --duration 5 --quality 360p --generate-audio-switch true` | generate_audio_switch | 请求体含 generate_audio_switch |
-| vid-pixverse-reference-to-video-04 | --seed | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"x"}]' --prompt 猫 --duration 5 --quality 360p --seed 42` | seed | 请求体含 seed |
+| vid-pixverse-reference-to-video-01 | 最小调用 | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","type":"subject","ref_name":"cat"}]' --prompt 猫 --duration 5 --quality 360p` | 必填字段 | 请求体含全部必填字段 |
+| vid-pixverse-reference-to-video-02 | --aspect-ratio | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","type":"subject","ref_name":"cat"}]' --prompt 猫 --duration 5 --quality 360p --aspect-ratio 16:9` | aspect_ratio | 请求体含 aspect_ratio |
+| vid-pixverse-reference-to-video-03 | --generate-audio-switch | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","type":"subject","ref_name":"cat"}]' --prompt 猫 --duration 5 --quality 360p --generate-audio-switch true` | generate_audio_switch | 请求体含 generate_audio_switch |
+| vid-pixverse-reference-to-video-04 | --seed | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","type":"subject","ref_name":"cat"}]' --prompt 猫 --duration 5 --quality 360p --seed 42` | seed | 请求体含 seed |
 | vid-pixverse-reference-to-video-05 | 缺 --image-references | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --prompt 猫 --duration 5 --quality 360p` | 必填校验 | 本地报「--image-references 必填」 |
-| vid-pixverse-reference-to-video-06 | 缺 --prompt | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"x"}]' --duration 5 --quality 360p` | 必填校验 | 本地报「--prompt 必填」 |
-| vid-pixverse-reference-to-video-07 | 缺 --duration | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"x"}]' --prompt 猫 --quality 360p` | 必填校验 | 本地报「--duration 必填」 |
-| vid-pixverse-reference-to-video-08 | 缺 --quality | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"x"}]' --prompt 猫 --duration 5` | 必填校验 | 本地报「--quality 必填」 |
+| vid-pixverse-reference-to-video-06 | 缺 --prompt | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","type":"subject","ref_name":"cat"}]' --duration 5 --quality 360p` | 必填校验 | 本地报「--prompt 必填」 |
+| vid-pixverse-reference-to-video-07 | 缺 --duration | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","type":"subject","ref_name":"cat"}]' --prompt 猫 --quality 360p` | 必填校验 | 本地报「--duration 必填」 |
+| vid-pixverse-reference-to-video-08 | 缺 --quality | `thcli +gen wand/pixverse/reference-to-video --model pixverse-video-v6.0 --image-references '[{"img_id":"https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg","type":"subject","ref_name":"cat"}]' --prompt 猫 --duration 5` | 必填校验 | 本地报「--quality 必填」 |
 
 ### wand/minimax-video/generation
 
@@ -344,6 +394,8 @@
 | vid-minimax-video-generation-06 | --resolution | `thcli +gen wand/minimax-video/generation --model minimax-video-v2.3 --prompt 猫 --resolution 768P` | resolution | 请求体含 resolution |
 | vid-minimax-video-generation-07 | --aigc-watermark | `thcli +gen wand/minimax-video/generation --model minimax-video-v2.3 --prompt 猫 --aigc-watermark true` | aigc_watermark | 请求体含 aigc_watermark |
 | vid-minimax-video-generation-08 | --first-frame-image | `thcli +gen wand/minimax-video/generation --model minimax-video-v2.3 --prompt 猫 --first-frame-image ../assets/images/cat-window.jpg` | first_frame_image | 请求体含 first_frame_image |
+| vid-minimax-video-generation-09 | --last-frame-image | `thcli +gen wand/minimax-video/generation --model minimax-video-v2.3 --prompt 猫 --last-frame-image ../assets/images/cat-window.jpg` | last_frame_image | 请求体含 last_frame_image |
+| vid-minimax-video-generation-10 | minimax-video-v2.3-fast 传 --last-frame-image | `thcli +gen wand/minimax-video/generation --model minimax-video-v2.3-fast --first-frame-image ../assets/images/cat-window.jpg --prompt 猫 --last-frame-image ../assets/images/cat-window.jpg` | 适用模型 | 本地报「仅 minimax-video-v2.3 支持」 |
 
 ### wand/minimax-video-v2/generation
 
@@ -367,14 +419,22 @@
 | vid-vega-videos-tasks-04 | --duration | `thcli +gen wand/vega-videos/tasks --content '[{"type":"text","text":"猫"}]' --duration 5` | duration | 请求体含 duration |
 | vid-vega-videos-tasks-05 | --options | `thcli +gen wand/vega-videos/tasks --content '[{"type":"text","text":"猫"}]' --options '{"return_last_frame":true}'` | options | 请求体含 options |
 | vid-vega-videos-tasks-06 | 缺 --content | `thcli +gen wand/vega-videos/tasks` | 必填校验 | 本地报「--content 必填」 |
-| vid-vega-videos-tasks-07 | --content 本地文件 | `thcli +gen wand/vega-videos/tasks --content <含本地路径的 JSON>` | 只收 URL | 本地报「只收公网 URL」 |
+
+### wand/videos/previs
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| vid-videos-previs-01 | 最小调用 | `thcli +gen wand/videos/previs --model wand-vega-previs-1.0-pro --contents '[{"type":"text","text":"展示办公室空间布局，浅色木饰面搭配白模。"}]'` | 必填字段 | 请求体含全部必填字段 |
+| vid-videos-previs-02 | --settings | `thcli +gen wand/videos/previs --model wand-vega-previs-1.0-pro --contents '[{"type":"text","text":"展示办公室空间布局，浅色木饰面搭配白模。"}]' --settings '{"aspect_ratio":"x"}'` | settings | 请求体含 settings |
+| vid-videos-previs-03 | 缺 --contents | `thcli +gen wand/videos/previs --model wand-vega-previs-1.0-pro` | 必填校验 | 本地报「--contents 必填」 |
+| vid-videos-previs-04 | --contents 本地文件 | `thcli +gen wand/videos/previs --model wand-vega-previs-1.0-pro --contents <含本地路径的 JSON>` | 只收 URL | 本地报「只收公网 URL」 |
 
 ## 3D
 
 | 接口 | 模型 | 字段（* 必填） | 用例数 |
 |---|---|---|---|
 | [api/3d/submit](#api3dsubmit) | hy-3d-3.0 / hy-3d-3.1 / hy-3d-express | --prompt --image-base64 --image-url --multi-view-images --enable-pbr --face-count --generate-type --polygon-type --result-format --enable-geometry | 17 |
-| [wand/hunyuan-image/world2-panorama](#wandhunyuan-imageworld2-panorama) | hy-world2-panorama | *--prompt --images | 4 |
+| [wand/hunyuan-image/world2-panorama](#wandhunyuan-imageworld2-panorama) | hy-world2-panorama | *--prompt --image-url | 4 |
 | [wand/hunyuan-video/world2-scene](#wandhunyuan-videoworld2-scene) | hy-world2-scene | --prompt --image-url | 4 |
 
 ### api/3d/submit
@@ -404,9 +464,9 @@
 | ID | 场景 | 命令 | 覆盖 | 预期 |
 |---|---|---|---|---|
 | 3d-hunyuan-image-world2-panorama-01 | 最小调用 | `thcli +gen wand/hunyuan-image/world2-panorama --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
-| 3d-hunyuan-image-world2-panorama-02 | --images | `thcli +gen wand/hunyuan-image/world2-panorama --prompt 猫 --images '["https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg"]'` | images | 请求体含 images |
+| 3d-hunyuan-image-world2-panorama-02 | --image-url | `thcli +gen wand/hunyuan-image/world2-panorama --prompt 猫 --image-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/images/cat-window.jpg` | image_url | 请求体含 image_url |
 | 3d-hunyuan-image-world2-panorama-03 | 缺 --prompt | `thcli +gen wand/hunyuan-image/world2-panorama` | 必填校验 | 本地报「--prompt 必填」 |
-| 3d-hunyuan-image-world2-panorama-04 | --images 本地文件 | `thcli +gen wand/hunyuan-image/world2-panorama --prompt 猫 --images <含本地路径的 JSON>` | 只收 URL | 本地报「只收公网 URL」 |
+| 3d-hunyuan-image-world2-panorama-04 | --image-url 本地文件 | `thcli +gen wand/hunyuan-image/world2-panorama --prompt 猫 --image-url ../assets/images/cat-window.jpg` | 只收 URL | 本地报「只收公网 URL」 |
 
 ### wand/hunyuan-video/world2-scene
 
@@ -423,12 +483,15 @@
 |---|---|---|---|
 | [wand/asrproxy/sync_transcribe](#wandasrproxysynctranscribe) | hy-asr-3.0-preview / wand-asr-v1 | --input-url --data --source --voice-encode-format | 6 |
 | [wand/asrproxy/async_create](#wandasrproxyasynccreate) | hy-asr-3.0-preview / wand-asr-v1 | *--input-url --source --subtitle-format | 5 |
-| [wand/minimax-tts/sync_tts](#wandminimax-ttssynctts) | minimax-speech-2.8-hd / minimax-speech-2.8-turbo / minimax-speech-2.6-hd / minimax-speech-2.6-turbo / minimax-speech-02-hd / minimax-speech-02-turbo | *--text *--voice-setting --audio-setting --pronunciation-dict --timbre-weights --language-boost --voice-modify --subtitle-enable --subtitle-type --output-format --aigc-watermark | 12 |
-| [wand/minimax-tts/sync_clone](#wandminimax-ttssyncclone) | minimax-voice-clone | --audio-url --audio-data --tts-model --voice-id --text --text-validation --accuracy --output-format | 10 |
+| [tenlai/asrproxy/create_rec_task](#tenlaiasrproxycreaterectask) | tenlai-asr-v1.0 | --input-url --data | 4 |
+| [wand/minimax-tts/sync_tts](#wandminimax-ttssynctts) | minimax-speech-2.8-hd / minimax-speech-2.8-turbo / minimax-speech-2.6-hd / minimax-speech-2.6-turbo / minimax-speech-02-hd / minimax-speech-02-turbo | *--text *--voice-setting --audio-setting --pronunciation-dict --timbre-weights --language-boost --voice-modify --subtitle-enable --subtitle-type --stream --output-format --aigc-watermark | 13 |
+| [wand/minimax-tts/sync_clone](#wandminimax-ttssyncclone) | minimax-voice-clone | --audio-url --audio-data --file-id --tts-model --voice-id --text --text-validation --accuracy --output-format | 11 |
 | [wand/minimax-tts/sync_design](#wandminimax-ttssyncdesign) | minimax-voice-design | *--prompt *--preview-text --voice-id --output-format --aigc-watermark | 6 |
 | [wand/dubbing/async_generation](#wanddubbingasyncgeneration) | wand-dubbing-clone-v1 / wand-dubbing-clone-v2 | *--input-url --src-language --dst-language | 4 |
 | [wand/minimax-music/generation](#wandminimax-musicgeneration) | minimax-music-v3.0 / minimax-music-v2.6 | --prompt --lyrics --lyrics-optimizer --is-instrumental --output-format --audio-setting --aigc-watermark | 8 |
-| [wand/mureka-music/generation](#wandmureka-musicgeneration) | mureka-music-v9 | *--lyrics --prompt --gender --styles --n | 6 |
+| [wand/mureka-music/generation](#wandmureka-musicgeneration) | mureka-music-v9 | *--lyrics --prompt --gender --n | 5 |
+| [wand/mureka-music/easy-generation](#wandmureka-musiceasy-generation) | mureka-music-v9 | *--prompt --styles --n | 4 |
+| [wand/mureka-music/instrumental-generation](#wandmureka-musicinstrumental-generation) | mureka-music-v9 | *--prompt --n | 3 |
 
 ### wand/asrproxy/sync_transcribe
 
@@ -436,9 +499,9 @@
 |---|---|---|---|---|
 | aud-asrproxy-synctranscribe-01 | 最小调用 | `thcli +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/speech-zh-10s.wav` | 必填字段 | 请求体含全部必填字段 |
 | aud-asrproxy-synctranscribe-02 | --input-url | `thcli +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/videos/dub-video.mp4` | input_url | 请求体含 input_url |
-| aud-asrproxy-synctranscribe-03 | --data | `thcli +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --data ../assets/audio/speech-zh-10s.wav` | data | 请求体含 data |
+| aud-asrproxy-synctranscribe-03 | --data | `thcli +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/speech-zh-10s.wav --data ../assets/audio/speech-zh-10s.wav` | data | 请求体含 data |
 | aud-asrproxy-synctranscribe-04 | --source | `thcli +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/speech-zh-10s.wav --source zh` | source | 请求体含 source |
-| aud-asrproxy-synctranscribe-05 | --voice-encode-format | `thcli +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/speech-zh-10s.wav --voice-encode-format x` | voice_encode_format | 请求体含 voice_encode_format |
+| aud-asrproxy-synctranscribe-05 | --voice-encode-format | `thcli +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/speech-zh-10s.wav --voice-encode-format auto` | voice_encode_format | 请求体含 voice_encode_format |
 | aud-asrproxy-synctranscribe-06 | --input-url 本地文件 | `thcli +gen wand/asrproxy/sync_transcribe --model hy-asr-3.0-preview --input-url ../assets/images/cat-window.jpg` | 只收 URL | 本地报「只收公网 URL」 |
 
 ### wand/asrproxy/async_create
@@ -450,6 +513,15 @@
 | aud-asrproxy-asynccreate-03 | --subtitle-format | `thcli +gen wand/asrproxy/async_create --model hy-asr-3.0-preview --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/videos/dub-video.mp4 --subtitle-format srt` | subtitle_format | 请求体含 subtitle_format |
 | aud-asrproxy-asynccreate-04 | 缺 --input-url | `thcli +gen wand/asrproxy/async_create --model hy-asr-3.0-preview` | 必填校验 | 本地报「--input-url 必填」 |
 | aud-asrproxy-asynccreate-05 | --input-url 本地文件 | `thcli +gen wand/asrproxy/async_create --model hy-asr-3.0-preview --input-url ../assets/images/cat-window.jpg` | 只收 URL | 本地报「只收公网 URL」 |
+
+### tenlai/asrproxy/create_rec_task
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| aud-asrproxy-createrectask-01 | 最小调用 | `thcli +gen tenlai/asrproxy/create_rec_task --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/speech-zh-10s.wav` | 必填字段 | 请求体含全部必填字段 |
+| aud-asrproxy-createrectask-02 | --input-url | `thcli +gen tenlai/asrproxy/create_rec_task --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/videos/dub-video.mp4` | input_url | 请求体含 input_url |
+| aud-asrproxy-createrectask-03 | --data | `thcli +gen tenlai/asrproxy/create_rec_task --input-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/speech-zh-10s.wav --data ../assets/audio/speech-zh-10s.wav` | data | 请求体含 data |
+| aud-asrproxy-createrectask-04 | --input-url 本地文件 | `thcli +gen tenlai/asrproxy/create_rec_task --input-url ../assets/images/cat-window.jpg` | 只收 URL | 本地报「只收公网 URL」 |
 
 ### wand/minimax-tts/sync_tts
 
@@ -463,10 +535,11 @@
 | aud-minimax-tts-synctts-06 | --voice-modify | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫 --voice-setting '{"voice_id":"male-qn-qingse"}' --voice-modify '{"pitch":-100}'` | voice_modify | 请求体含 voice_modify |
 | aud-minimax-tts-synctts-07 | --subtitle-enable | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫 --voice-setting '{"voice_id":"male-qn-qingse"}' --subtitle-enable true` | subtitle_enable | 请求体含 subtitle_enable |
 | aud-minimax-tts-synctts-08 | --subtitle-type | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫 --voice-setting '{"voice_id":"male-qn-qingse"}' --subtitle-type sentence` | subtitle_type | 请求体含 subtitle_type |
-| aud-minimax-tts-synctts-09 | --output-format | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫 --voice-setting '{"voice_id":"male-qn-qingse"}' --output-format hex` | output_format | 请求体含 output_format |
-| aud-minimax-tts-synctts-10 | --aigc-watermark | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫 --voice-setting '{"voice_id":"male-qn-qingse"}' --aigc-watermark true` | aigc_watermark | 请求体含 aigc_watermark |
-| aud-minimax-tts-synctts-11 | 缺 --text | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --voice-setting '{"voice_id":"male-qn-qingse"}'` | 必填校验 | 本地报「--text 必填」 |
-| aud-minimax-tts-synctts-12 | 缺 --voice-setting | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫` | 必填校验 | 本地报「--voice-setting 必填」 |
+| aud-minimax-tts-synctts-09 | --stream | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫 --voice-setting '{"voice_id":"male-qn-qingse"}' --stream true` | stream | 请求体含 stream |
+| aud-minimax-tts-synctts-10 | --output-format | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫 --voice-setting '{"voice_id":"male-qn-qingse"}' --output-format hex` | output_format | 请求体含 output_format |
+| aud-minimax-tts-synctts-11 | --aigc-watermark | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫 --voice-setting '{"voice_id":"male-qn-qingse"}' --aigc-watermark true` | aigc_watermark | 请求体含 aigc_watermark |
+| aud-minimax-tts-synctts-12 | 缺 --text | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --voice-setting '{"voice_id":"male-qn-qingse"}'` | 必填校验 | 本地报「--text 必填」 |
+| aud-minimax-tts-synctts-13 | 缺 --voice-setting | `thcli +gen wand/minimax-tts/sync_tts --model minimax-speech-2.8-hd --text 猫` | 必填校验 | 本地报「--voice-setting 必填」 |
 
 ### wand/minimax-tts/sync_clone
 
@@ -475,13 +548,14 @@
 | aud-minimax-tts-syncclone-01 | 最小调用 | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3` | 必填字段 | 请求体含全部必填字段 |
 | aud-minimax-tts-syncclone-02 | --audio-url | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/speech-zh-10s.wav` | audio_url | 请求体含 audio_url |
 | aud-minimax-tts-syncclone-03 | --audio-data | `thcli +gen wand/minimax-tts/sync_clone --audio-data ../assets/audio/speech-zh-10s.wav` | audio_data | 请求体含 audio_data |
-| aud-minimax-tts-syncclone-04 | --tts-model | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --tts-model minimax-speech-2.8-turbo` | tts_model | 请求体含 tts_model |
-| aud-minimax-tts-syncclone-05 | --voice-id | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --voice-id custom_001` | voice_id | 请求体含 voice_id |
-| aud-minimax-tts-syncclone-06 | --text | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --text 猫` | text | 请求体含 text |
-| aud-minimax-tts-syncclone-07 | --text-validation | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --text-validation x` | text_validation | 请求体含 text_validation |
-| aud-minimax-tts-syncclone-08 | --accuracy | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --accuracy 0.8` | accuracy | 请求体含 accuracy |
-| aud-minimax-tts-syncclone-09 | --output-format | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --output-format hex` | output_format | 请求体含 output_format |
-| aud-minimax-tts-syncclone-10 | --audio-url 本地文件 | `thcli +gen wand/minimax-tts/sync_clone --audio-url ../assets/images/cat-window.jpg` | 只收 URL | 本地报「只收公网 URL」 |
+| aud-minimax-tts-syncclone-04 | --file-id | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --file-id 1` | file_id | 请求体含 file_id |
+| aud-minimax-tts-syncclone-05 | --tts-model | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --tts-model minimax-speech-2.8-turbo` | tts_model | 请求体含 tts_model |
+| aud-minimax-tts-syncclone-06 | --voice-id | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --voice-id custom_001` | voice_id | 请求体含 voice_id |
+| aud-minimax-tts-syncclone-07 | --text | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --text 猫` | text | 请求体含 text |
+| aud-minimax-tts-syncclone-08 | --text-validation | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --text-validation x` | text_validation | 请求体含 text_validation |
+| aud-minimax-tts-syncclone-09 | --accuracy | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --accuracy 0.8` | accuracy | 请求体含 accuracy |
+| aud-minimax-tts-syncclone-10 | --output-format | `thcli +gen wand/minimax-tts/sync_clone --audio-url https://mps-ollie-test-1308104797.cos.ap-guangzhou.myqcloud.com/thcli-assets/audio/ref6s.mp3 --output-format hex` | output_format | 请求体含 output_format |
+| aud-minimax-tts-syncclone-11 | --audio-url 本地文件 | `thcli +gen wand/minimax-tts/sync_clone --audio-url ../assets/images/cat-window.jpg` | 只收 URL | 本地报「只收公网 URL」 |
 
 ### wand/minimax-tts/sync_design
 
@@ -500,7 +574,7 @@
 |---|---|---|---|---|
 | aud-dubbing-asyncgeneration-01 | 最小调用 | `thcli +gen wand/dubbing/async_generation --model wand-dubbing-clone-v1 --input-url ../assets/videos/dub-video.mp4` | 必填字段 | 请求体含全部必填字段 |
 | aud-dubbing-asyncgeneration-02 | --src-language | `thcli +gen wand/dubbing/async_generation --model wand-dubbing-clone-v1 --input-url ../assets/videos/dub-video.mp4 --src-language zh` | src_language | 请求体含 src_language |
-| aud-dubbing-asyncgeneration-03 | --dst-language | `thcli +gen wand/dubbing/async_generation --model wand-dubbing-clone-v1 --input-url ../assets/videos/dub-video.mp4 --dst-language en` | dst_language | 请求体含 dst_language |
+| aud-dubbing-asyncgeneration-03 | --dst-language | `thcli +gen wand/dubbing/async_generation --model wand-dubbing-clone-v1 --input-url ../assets/videos/dub-video.mp4 --dst-language zh` | dst_language | 请求体含 dst_language |
 | aud-dubbing-asyncgeneration-04 | 缺 --input-url | `thcli +gen wand/dubbing/async_generation --model wand-dubbing-clone-v1` | 必填校验 | 本地报「--input-url 必填」 |
 
 ### wand/minimax-music/generation
@@ -520,9 +594,25 @@
 
 | ID | 场景 | 命令 | 覆盖 | 预期 |
 |---|---|---|---|---|
-| aud-mureka-music-generation-01 | 最小调用 | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词' --lyrics '[Verse] 歌词'` | 必填字段 | 请求体含全部必填字段 |
-| aud-mureka-music-generation-02 | --prompt | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词' --lyrics '[Verse] 歌词' --prompt 猫` | prompt | 请求体含 prompt |
-| aud-mureka-music-generation-03 | --gender | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词' --lyrics '[Verse] 歌词' --gender female` | gender | 请求体含 gender |
-| aud-mureka-music-generation-04 | --styles | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词' --lyrics '[Verse] 歌词' --styles '["pop"]'` | styles | 请求体含 styles |
-| aud-mureka-music-generation-05 | --n | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词' --lyrics '[Verse] 歌词' --n 2` | n | 请求体含 n |
-| aud-mureka-music-generation-06 | 缺 --lyrics | `thcli +gen wand/mureka-music/generation` | 必填校验 | 本地报「--lyrics 必填」 |
+| aud-mureka-music-generation-01 | 最小调用 | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词'` | 必填字段 | 请求体含全部必填字段 |
+| aud-mureka-music-generation-02 | --prompt | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词' --prompt 猫` | prompt | 请求体含 prompt |
+| aud-mureka-music-generation-03 | --gender | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词' --gender female` | gender | 请求体含 gender |
+| aud-mureka-music-generation-04 | --n | `thcli +gen wand/mureka-music/generation --lyrics '[Verse] 歌词' --n 2` | n | 请求体含 n |
+| aud-mureka-music-generation-05 | 缺 --lyrics | `thcli +gen wand/mureka-music/generation` | 必填校验 | 本地报「--lyrics 必填」 |
+
+### wand/mureka-music/easy-generation
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| aud-mureka-music-easy-generation-01 | 最小调用 | `thcli +gen wand/mureka-music/easy-generation --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
+| aud-mureka-music-easy-generation-02 | --styles | `thcli +gen wand/mureka-music/easy-generation --prompt 猫 --styles '["pop"]'` | styles | 请求体含 styles |
+| aud-mureka-music-easy-generation-03 | --n | `thcli +gen wand/mureka-music/easy-generation --prompt 猫 --n 2` | n | 请求体含 n |
+| aud-mureka-music-easy-generation-04 | 缺 --prompt | `thcli +gen wand/mureka-music/easy-generation` | 必填校验 | 本地报「--prompt 必填」 |
+
+### wand/mureka-music/instrumental-generation
+
+| ID | 场景 | 命令 | 覆盖 | 预期 |
+|---|---|---|---|---|
+| aud-mureka-music-instrumental-generation-01 | 最小调用 | `thcli +gen wand/mureka-music/instrumental-generation --prompt 猫` | 必填字段 | 请求体含全部必填字段 |
+| aud-mureka-music-instrumental-generation-02 | --n | `thcli +gen wand/mureka-music/instrumental-generation --prompt 猫 --n 2` | n | 请求体含 n |
+| aud-mureka-music-instrumental-generation-03 | 缺 --prompt | `thcli +gen wand/mureka-music/instrumental-generation` | 必填校验 | 本地报「--prompt 必填」 |

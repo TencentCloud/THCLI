@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Command } from "commander";
 
-import { AUDIO_MIME, IMAGE_MIME, resolveInputPath, VIDEO_MIME } from "../core/chat-content.js";
+import { AUDIO_MIME, dataUrlOf, IMAGE_MIME, resolveInputPath, VIDEO_MIME } from "../core/chat-content.js";
 import { authHeadersOf } from "../core/data-plane.js";
 import { allowedRegions, chatHostOf, DEFAULT_REGION, deepMerge } from "../core/config.js";
 import { Agent } from "undici";
@@ -195,6 +195,61 @@ function isNetworkError(err: unknown): boolean {
   return err instanceof Error && (err as { networkError?: boolean }).networkError === true;
 }
 
+/** 连接建立前就失败的错误码（DNS / 拒绝连接 / 不可达 / 连接超时 / TLS 证书）：请求确定没发出去 */
+const CONNECT_ERROR_CODES = new Set([
+  "ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN",
+  "UND_ERR_CONNECT_TIMEOUT", "CERT_HAS_EXPIRED", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+/** 网络错误是否发生在连接建立前（undici 把底层错误挂在 cause 上） */
+export function isConnectError(err: unknown): boolean {
+  const code = (err as { cause?: { code?: string }; code?: string } | undefined)?.cause?.code ?? (err as { code?: string } | undefined)?.code;
+  return Boolean(code && CONNECT_ERROR_CODES.has(code));
+}
+
+/**
+ * 提交请求超时 / 网络中断后的指引：只有连接前失败才能断言「未提交」；
+ * 其余情况请求可能已送达——同步接口可能仍在生成并计费，异步接口可能已创建任务（重复提交 = 重复扣费）
+ */
+export function submitFailureHint(err: unknown, sync: boolean, cmd: string): string {
+  if (!isRequestTimeout(err) && isConnectError(err)) return t("gen.networkErrorRetry", { cmd });
+  if (!sync) return t("gen.requestTimeoutAsync", { tasks: "thcli +gen tasks", cmd });
+  return isRequestTimeout(err) ? t("gen.requestTimeoutRetry", { cmd }) : t("gen.networkErrorSync", { cmd });
+}
+
+/** MiniMax TTS stream=true 的 SSE 响应（多行 `data: JSON` + `data: [DONE]`）：
+ *  audio hex 分段顺序拼接为单响应，parse 层按非流式形状无感处理。
+ *  流式末段没有 extra_info（audio_format 缺失），用请求体 audio_setting.format 回填，
+ *  保证 hex→data URL 的 MIME 正确（未指定则由 audioOf 按文件头识别）。 */
+export function parseSseBody(text: string, req?: Obj): Obj | undefined {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length || lines.some((l) => !l.startsWith("data:"))) return undefined;
+  const events: Obj[] = [];
+  for (const line of lines) {
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") continue;
+    try {
+      events.push(JSON.parse(data) as Obj);
+    } catch {
+      return undefined;
+    }
+  }
+  const last = events.at(-1);
+  if (!last) return undefined;
+  const audio = events.map((e) => str((e["data"] as Obj | undefined)?.["audio"])).join("");
+  const info = (last["extra_info"] ?? {}) as Obj;
+  const reqFormat = str((req?.["audio_setting"] as Obj | undefined)?.["format"]);
+  // 末段无 audio_format 时用请求体的 audio_setting.format 回填（均缺省则交给 audioOf 按文件头识别）
+  const extraInfo = info["audio_format"] || !reqFormat ? info : { ...info, audio_format: reqFormat };
+  return {
+    ...last,
+    status: "completed",
+    data: { ...((last["data"] as Obj | undefined) ?? {}), audio, status: 2 },
+    extra_info: extraInfo,
+  };
+}
+
 /** 429 退避重试默认次数 */
 const DEFAULT_RETRY = 3;
 /** 429 重试的累计等待预算（毫秒）：防止 Retry-After 巨值或过多重试把提交段拖死 */
@@ -251,15 +306,31 @@ export async function withRateLimitRetry<T>(
   }
 }
 
-/** 参数含空白 / 引号时按 POSIX 单引号转义，保证提示里的命令复制后可原样执行 */
+/** 参数含空白 / 引号 / shell 元字符时按 POSIX 单引号转义，保证提示里的命令复制后可原样执行 */
 function shellQuote(arg: string): string {
-  return /[\s'"]/.test(arg) ? `'${arg.replace(/'/g, `'\\''`)}'` : arg;
+  return /[\s'"<>|&;$`*?]/.test(arg) ? `'${arg.replace(/'/g, `'\\''`)}'` : arg;
+}
+
+/** 提示里会回显的命令不能带出明文凭证：这些 flag 的值换成占位符 */
+const SECRET_FLAGS: Record<string, string> = {
+  "--api-key": "<API_KEY>",
+  "--secret-id": "<SECRET_ID>",
+  "--secret-key": "<SECRET_KEY>",
+};
+
+export function redactArgv(argv: string[]): string[] {
+  return argv.map((arg, i) => {
+    const eq = arg.indexOf("=");
+    if (eq > 0 && SECRET_FLAGS[arg.slice(0, eq)]) return `${arg.slice(0, eq)}=${SECRET_FLAGS[arg.slice(0, eq)]}`;
+    const prev = argv[i - 1];
+    return i > 0 && prev && SECRET_FLAGS[prev] ? SECRET_FLAGS[prev] : arg;
+  });
 }
 
 /** 用户敲的原始命令（超时指引里给可复制的重试命令）：bin 名取 argv[1]（npm link 后即 thcli/th），直跑产物回退 thcli */
-function retryCommand(): string {
+export function retryCommand(argv: string[] = process.argv.slice(2)): string {
   const bin = path.basename(process.argv[1] ?? "thcli");
-  return `${bin === "main.cjs" ? "thcli" : bin} ${process.argv.slice(2).map(shellQuote).join(" ")}`;
+  return `${bin === "main.cjs" ? "thcli" : bin} ${redactArgv(argv).map(shellQuote).join(" ")}`;
 }
 
 /** 查询请求超时 / 网络中断 → 补「任务已提交 + 重查命令」；其他错误原样抛出（调用方直接 throw 本函数结果） */
@@ -312,8 +383,19 @@ async function request(ctx: GenContext, method: "GET" | "POST", urlPath: string,
     // 提交按「无法确认是否已创建」给指引（与超时同性质，不能盲目重试防重复扣费）
     throw Object.assign(err as Error, { networkError: true });
   }
-  const text = await resp.text();
-  const respBody = parseGatewayBody(text);
+  let text: string;
+  try {
+    text = await resp.text();
+  } catch (err) {
+    // 响应体读到一半断开：请求已送达
+    throw Object.assign(err as Error, { networkError: true });
+  }
+  let respBody = parseGatewayBody(text);
+  if (typeof respBody === "string") {
+    // MiniMax TTS stream=true 的 SSE 响应：拼接分段音频后按普通 JSON 响应继续
+    const sse = parseSseBody(text, body);
+    if (sse) respBody = sse;
+  }
   const parsed: Obj = typeof respBody === "string" ? {} : respBody;
   const requestId = extractRequestId(resp.headers, parsed);
   logDataPlaneCall(ctx.profile, ctx.site, {
@@ -357,8 +439,12 @@ function mb(n: number): string {
   return `${(n / 1000000).toFixed(1).replace(/\.0$/, "")}MB`;
 }
 
-/** data URL 的 MIME → 落盘扩展名（hex 转 data URL 的音频结果下载用） */
+/** data URL 的 MIME → 落盘扩展名（hex 转 data URL 的音频、b64_json 的图片结果下载用） */
 const DATA_URL_EXT: Record<string, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
   "audio/mpeg": ".mp3",
   "audio/wav": ".wav",
   "audio/flac": ".flac",
@@ -385,10 +471,23 @@ function localPathOf(value: string): string | undefined {
 }
 
 /**
+ * 不存在的值是否「像本地路径」：./ ../ ~/ / 盘符开头，或以媒体扩展名结尾。
+ * 带 scheme 的地址（xx://）与纯 Base64 字符集的串（裸 JPEG Base64 以 /9j/ 开头）不算。
+ */
+const MEDIA_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|tiff?|heic|heif|mp4|mov|webm|avi|mkv|mp3|wav|m4a|aac|flac|ogg|opus|pcm|glb|gltf|obj|fbx|stl|usdz)$/i;
+
+export function looksLikeLocalPath(value: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^data:/i.test(value)) return false;
+  if (/^[A-Za-z0-9+/=\s]+$/.test(value)) return false;
+  return /^(\.{1,2}[\\/]|~[\\/]|\/|[A-Za-z]:[\\/])/.test(value) || MEDIA_EXT_RE.test(value);
+}
+
+/**
  * 单个字段值的本地文件编码：URL / Base64 原样；本地文件按字段的 media 规则编码。
  * 只收 URL 的字段遇到本地文件直接拦截——发出去也只会收到一个看不出原因的 400；
  * 非 URL 形态的值（如写错的不存在路径）同样拦截——否则会被当 URL 字符串发到
  * 服务端，用户等到 url 校验 400 才知道路径写错，且已消耗一次提交。
+ * 收 Base64 的字段遇到「像路径但文件不存在」的值同理拦截。
  * 图片的字节上限与格式白名单只对本地文件生效（URL 留给服务端校验）。
  */
 function encodeMediaValue(family: FamilySpec, p: ParamSpec, media: MediaSpec, value: string): string {
@@ -397,14 +496,21 @@ function encodeMediaValue(family: FamilySpec, p: ParamSpec, media: MediaSpec, va
     if (media.encoding === "urlOnly" && !/^(https?:|data:)/i.test(value)) {
       throw new Error(t("gen.fieldNotUrl", { flag: `--${p.flag}`, value }));
     }
+    if (looksLikeLocalPath(value)) {
+      throw new Error(t("gen.fieldFileMissing", { flag: `--${p.flag}`, value }));
+    }
     return value;
   }
   if (media.encoding === "urlOnly") {
     throw new Error(t("gen.fieldUrlOnly", { flag: `--${p.flag}`, name: path.basename(file) }));
   }
   const ext = path.extname(file).toLowerCase();
+  // auto：图片或视频均可，按扩展名分派（图片走族 formats/sizeLimit，音视频走字段 formats/maxBytes）
+  const kind = media.type === "auto"
+    ? (IMAGE_MIME[ext] ? "image" : AUDIO_MIME[ext] || VIDEO_MIME[ext] ? "media" : "unknown")
+    : media.type;
   let mime: string | undefined;
-  if (media.type === "image") {
+  if (kind === "image") {
     if (VIDEO_MIME[ext]) throw new Error(t("gen.fieldUrlOnly", { flag: `--${p.flag}`, name: path.basename(file) }));
     mime = IMAGE_MIME[ext];
     if (!mime) throw new Error(t("gen.imageBadFormat", { model: family.id, mime: ext || "?", formats: (family.formats ?? []).join("/") }));
@@ -416,7 +522,7 @@ function encodeMediaValue(family: FamilySpec, p: ParamSpec, media: MediaSpec, va
     if (size > limit) {
       throw new Error(t("gen.imageTooLarge", { model: family.id, name: path.basename(file), size: mb(size), limit: mb(limit) }));
     }
-  } else {
+  } else if (kind === "media") {
     mime = AUDIO_MIME[ext] ?? VIDEO_MIME[ext];
     if (!mime) throw new Error(t("gen.inputBadFile", { name: path.basename(file) }));
     // 字段级约束（如音色复刻只收 mp3/m4a/wav ≤20MB）：发出去才被拒会白等一次上传
@@ -427,9 +533,11 @@ function encodeMediaValue(family: FamilySpec, p: ParamSpec, media: MediaSpec, va
     if (media.maxBytes !== undefined && size > media.maxBytes) {
       throw new Error(t("gen.mediaTooLarge", { flag: `--${p.flag}`, name: path.basename(file), size: mb(size), limit: mb(media.maxBytes) }));
     }
+  } else {
+    throw new Error(t("gen.inputBadFile", { name: path.basename(file) }));
   }
   const b64 = fs.readFileSync(file).toString("base64");
-  return media.encoding === "raw" ? b64 : `data:${mime};base64,${b64}`;
+  return media.encoding === "raw" ? b64 : dataUrlOf(mime, b64);
 }
 
 /** 接口字段 flag 的取值：解析 + 本地文件编码，返回请求体顶层字段；flag 未传时写入注册表声明的默认值 */
@@ -438,8 +546,10 @@ function apiFlagValues(api: ApiRef, opts: Obj): Obj {
   for (const p of api.params) {
     const raw = opts[kebabToCamel(p.flag)];
     if (raw === undefined) {
-      // 默认值仍可被 --param / --body 覆盖（generate 里 base 先组装、layerBody 后合并）
-      if (p.default !== undefined) values[p.path] = p.default;
+      // 默认值仍可被 --param / --body 覆盖（generate 里 base 先组装、layerBody 后合并）。
+      // 函数形式拿到的是同接口里排在前面的字段（如 sync_tts 的 stream），返回 undefined 即本次不注入
+      const injected = typeof p.default === "function" ? p.default(values) : p.default;
+      if (injected !== undefined) values[p.path] = injected;
       continue;
     }
     let value = parseParamValue(p, String(raw));
@@ -487,13 +597,20 @@ function kebabToCamel(name: string): string {
   return name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
 }
 
-function numberOpt(value: string | undefined, name: string): number | undefined {
+function numberOpt(value: string | undefined, name: string, { allowZero = false } = {}): number | undefined {
   if (value === undefined) return undefined;
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) {
-    throw new Error(t("gen.badNumber", { name }));
+  if (value.trim() === "" || !Number.isFinite(n) || n < 0 || (n === 0 && !allowZero)) {
+    throw new Error(t(allowZero ? "gen.badCount" : "gen.badNumber", { name }));
   }
   return n;
+}
+
+/** --retry：0 表示不重试，须为非负整数 */
+function retryOpt(value: string | undefined): number {
+  const n = numberOpt(value, "--retry", { allowZero: true });
+  if (n !== undefined && !Number.isInteger(n)) throw new Error(t("gen.badCount", { name: "--retry" }));
+  return n ?? DEFAULT_RETRY;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -559,16 +676,19 @@ async function poll(ctx: GenContext, family: FamilySpec, apiId: string, model: s
   }
 }
 
-function queryOnce(ctx: GenContext, spec: QuerySpec): Promise<Obj> {
-  return request(ctx, spec.method, spec.path, spec.body, WIDE_REQUEST_MS);
+function queryOnce(ctx: GenContext, spec: QuerySpec, timeoutMs: number = WIDE_REQUEST_MS): Promise<Obj> {
+  return request(ctx, spec.method, spec.path, spec.body, timeoutMs);
 }
+
+/** +gen tasks 刷新状态的单次查询超时：列表只是顺带刷新，某个地域网络不通不能把整个列表卡住半小时 */
+const TASKS_REFRESH_MS = 20_000;
 
 function statusCommandOf(apiId: string, taskId: string): string {
   return `thcli +gen status ${apiId} ${taskId} --wait`;
 }
 
 /**
- * 下载产物用的 fetch：网络错误（连接失败 / 响应中断）与 HTTP 429/5xx 退避重试（1s/2s/4s，共 3 次）。
+ * 下载产物用的 fetch：网络错误（连接失败 / 响应中断）与 HTTP 429/5xx 退避重试（间隔 1s/2s，最多 3 次请求）。
  * 产物是已计费结果且 URL 幂等，重试安全；网络错误耗尽后抛带产物去向的提示（地址 12 小时内有效）。
  * fetchFn / sleepFn 可注入（测试用）。
  */
@@ -671,14 +791,31 @@ function vendorFailure(ctx: GenContext, title: string, raw: Obj): Error | undefi
   return new Error([title, ...vendorErrorLines(hit, extractRequestId(new Headers(), raw), diagnoseOf(ctx))].join("\n"));
 }
 
+/** 未给 --output 时内联数据结果（data URL）的落盘目录：这类结果只在本次响应里，不落盘就丢了 */
+export const INLINE_OUTPUT_DIR = "thcli-output";
+
 /** 终态输出：成功打印 URL / 文本 / 元数据（可选下载），失败抛错带原因（--json 时输出 JSON 并以非零码退出） */
-async function finish(ctx: GenContext, result: TaskResult, raw: Obj, opts: GenOptions, taskId?: string): Promise<void> {
+async function finish(ctx: GenContext, result: TaskResult, raw: Obj, opts: GenOptions, taskId?: string, apiId?: string): Promise<void> {
+  // 终态先落记录：之后下载失败也不影响 +gen tasks 里看到任务已完成
+  if (taskId) recordState(taskId, result.state, new Date());
   // --output 在此统一做 ~ 展开（与 shell 一致）：不展开会在当前目录静默建出名为 ~ 的目录
   const outDir = opts.output ? expandHome(opts.output) : undefined;
-  const saved = result.state === "succeeded" && outDir ? await download(result.urls, outDir) : [];
-  const savedTexts = result.state === "succeeded" && outDir ? saveTexts(result.texts, outDir, saved.length, new Set(saved)) : [];
+  const succeeded = result.state === "succeeded";
+  // 没给 --output：远程地址打印给用户自取；内联数据（hex 音频 / b64 图片）不打印也取不回，
+  // 文本模式下自动落到默认目录（--json 的 Urls 里已带完整数据，不额外写盘）
+  const inline = succeeded && !outDir && !isJson() ? result.urls.filter((u) => u.startsWith("data:")) : [];
+  let saved: string[];
+  try {
+    saved = succeeded && outDir ? await download(result.urls, outDir) : inline.length ? await download(inline, INLINE_OUTPUT_DIR) : [];
+  } catch (err) {
+    // 下载失败时结果地址还没打印：带上地址与重下命令，别让已计费的结果丢失
+    const urls = result.urls.filter((u) => !u.startsWith("data:")).map((u) => `\n  ${u}`).join("");
+    const cmd = taskId && apiId ? `\n  ${statusCommandOf(apiId, taskId)} --output ${shellQuote(opts.output ?? INLINE_OUTPUT_DIR)}` : "";
+    throw new Error(`${(err as Error).message}${urls}${cmd}`);
+  }
+  const savedTexts = succeeded && outDir ? saveTexts(result.texts, outDir, saved.length, new Set(saved)) : [];
   const allSaved = [...saved, ...savedTexts];
-  if (taskId) recordState(taskId, result.state, new Date(), allSaved);
+  if (taskId && allSaved.length) recordState(taskId, result.state, new Date(), allSaved);
   if (
     emitJson({
       TaskId: taskId ?? null,
@@ -700,7 +837,7 @@ async function finish(ctx: GenContext, result: TaskResult, raw: Obj, opts: GenOp
     throw vendorFailure(ctx, t("gen.taskFailed"), raw) ?? new Error(t("gen.failed", { reason: result.error ?? JSON.stringify(raw).slice(0, 500) }));
   }
   for (const text of result.texts ?? []) console.log(text);
-  // data URL（hex 音频转来）可能极长，不整段打印；--output 时已落盘，否则走下面的过期提示
+  // data URL（hex 音频 / b64 图片）可能极长，不整段打印：--output 时落到该目录，否则落到默认目录
   for (const url of result.urls) {
     if (!url.startsWith("data:")) console.log(url);
   }
@@ -713,11 +850,10 @@ async function finish(ctx: GenContext, result: TaskResult, raw: Obj, opts: GenOp
       if (value) console.log(`${key}: ${value}`);
     }
   }
-  if (allSaved.length) {
-    for (const file of allSaved) console.log(t("gen.saved", { file }));
-  } else {
-    console.error(t("gen.expiryHint"));
-  }
+  for (const file of allSaved) console.log(t("gen.saved", { file }));
+  if (inline.length) console.error(t("gen.inlineSaved", { dir: `./${INLINE_OUTPUT_DIR}/` }));
+  // 过期提示只针对没下载的远程签名地址（内联数据不会过期，已落盘的也不必提示）
+  if (!outDir && result.urls.some((u) => !u.startsWith("data:"))) console.error(t("gen.expiryHint"));
 }
 
 // ==================== Kling 资源管理（+gen resource） ====================
@@ -884,6 +1020,7 @@ async function resourceCreate(res: KlingResource, opts: ResourceOptions, globals
   }
   const body = layerBody(deepMerge(res.buildCreate(opts), flagParams), opts);
   res.require(body);
+  const retries = retryOpt(opts.retry);
   if (opts.dryRun) {
     if (emitJson({ Method: "POST", Path: res.createPath, Body: body })) return;
     console.log(`POST ${res.createPath}`);
@@ -896,14 +1033,17 @@ async function resourceCreate(res: KlingResource, opts: ResourceOptions, globals
     setInterruptHint(t("gen.interruptedSubmit"));
     resp = await withRateLimitRetry(
       () => request(ctx, "POST", res.createPath, body, WIDE_REQUEST_MS),
-      numberOpt(opts.retry, "--retry") ?? DEFAULT_RETRY,
+      retries,
       (info) => {
         if (!isJson()) console.error(t("gen.rateLimitRetry", info));
       },
     );
   } catch (err) {
     if (!isRequestTimeout(err) && !isNetworkError(err)) throw err;
-    throw new Error(`${(err as Error).message}\n${t("gen.requestTimeoutUnknown", { cmd: retryCommand() })}`);
+    const hint = !isRequestTimeout(err) && isConnectError(err)
+      ? t("gen.networkErrorRetry", { cmd: retryCommand() })
+      : t("gen.resource.createUnknown", { cmd: retryCommand() });
+    throw new Error(`${(err as Error).message}\n${hint}`);
   } finally {
     interruptHint = null;
   }
@@ -982,7 +1122,7 @@ async function resourceDelete(res: KlingResource, opts: ResourceOptions, globals
   try {
     raw = await withRateLimitRetry(
       () => request(ctx, "POST", res.deletePath, res.buildDelete(id), WIDE_REQUEST_MS),
-      numberOpt(opts.retry, "--retry") ?? DEFAULT_RETRY,
+      retryOpt(opts.retry),
       (info) => {
         if (!isJson()) console.error(t("gen.rateLimitRetry", info));
       },
@@ -995,6 +1135,31 @@ async function resourceDelete(res: KlingResource, opts: ResourceOptions, globals
   assertKling(raw, "deletion");
   if (emitJson({ Deleted: id, Raw: raw })) return;
   console.log(t("gen.resource.deleted", { id }));
+}
+
+/** 数组里各块的 text 字段（content / contents 的文本块；messages 的 content 可为字符串或块数组） */
+function textsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Obj;
+    if (typeof o["text"] === "string" && o["text"].trim()) out.push(o["text"]);
+    if (typeof o["content"] === "string" && o["content"].trim()) out.push(o["content"]);
+    else out.push(...textsOf(o["content"]));
+  }
+  return out;
+}
+
+/** 任务记录里的提示词：顶层 prompt / text，否则取 content / contents / messages 里的文本块 */
+export function promptOf(body: Obj): string {
+  const top = str(body["prompt"]) ?? str(body["text"]);
+  if (top) return top;
+  for (const key of ["contents", "content", "messages"]) {
+    const texts = textsOf(body[key]);
+    if (texts.length) return texts.join(" ");
+  }
+  return "";
 }
 
 async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): Promise<void> {
@@ -1013,14 +1178,19 @@ async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): P
     throw new Error(t("gen.modelNotInApi", { model, api: apiId, models: api.models.join(" | ") }));
   }
   // 适用模型 / 必填 / 长度 / 接口规则，都在合并后的最终请求体上校验
+  // 提示取自规整前的请求体：规整丢掉了用户显式传入的字段时，要说明以哪一项为准
+  const bodyNotice = api.bodyNotice?.(body);
   const bodyError = checkBody(api, body);
   if (bodyError) throw new Error(bodyError);
-  const promptText = str(body["prompt"]) ?? str(body["text"]) ?? "";
+  // 走 stderr：--json 模式下不污染 stdout
+  if (bodyNotice) console.error(bodyNotice);
+  const promptText = promptOf(body);
+  const retries = retryOpt(opts.retry);
 
   // --dry-run：只打印最终请求（接口 + 请求体），不发请求、不消耗 token。
   // 已走完请求体相关的本地校验（参数解析 / 文件编码 / 接口校验）；Key 与地域不检查。
   if (opts.dryRun) {
-    if (emitJson({ Api: apiId, Method: "POST", Path: api.path, Body: body })) return;
+    if (emitJson({ Api: apiId, Method: "POST", Path: api.path, Body: body, ...(bodyNotice ? { Notice: bodyNotice } : {}) })) return;
     console.log(`POST ${api.path}`);
     console.log(redactLong(body));
     return;
@@ -1040,7 +1210,7 @@ async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): P
     // 429 退避重试：限流时提示走 stderr（--json 下静默，不污染 stdout）
     resp = await withRateLimitRetry(
       () => request(ctx, "POST", api.path, body, api.sync ? ctx.timeoutMs : WIDE_REQUEST_MS),
-      numberOpt(opts.retry, "--retry") ?? DEFAULT_RETRY,
+      retries,
       (info) => {
         if (!isJson()) console.error(t("gen.rateLimitRetry", info));
       },
@@ -1051,12 +1221,7 @@ async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): P
     }
   } catch (err) {
     if (!isRequestTimeout(err) && !isNetworkError(err)) throw err;
-    // 超时 / 网络中断（均无回包）：同步 = 未提交，重试无副作用；异步 = 无法确认是否已创建——
-    // 先查任务列表防重复提交（生成任务重复提交 = 重复扣费）
-    const hint = api.sync
-      ? t("gen.requestTimeoutRetry", { cmd: retryCommand() })
-      : t("gen.requestTimeoutAsync", { tasks: "thcli +gen tasks", cmd: retryCommand() });
-    throw new Error(`${(err as Error).message}\n${hint}`);
+    throw new Error(`${(err as Error).message}\n${submitFailureHint(err, Boolean(api.sync), retryCommand())}`);
   } finally {
     // 同步整个流程（请求 + 下载）结束清指引；异步正常路径交给 poll 接管，异常路径一并清掉
     interruptHint = null;
@@ -1086,6 +1251,8 @@ async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): P
     profile: ctx.profile,
     site: ctx.site,
     area: ctx.area,
+    // --api-key 临时 Key 不在 keystore，记别名也查不回来
+    ...(ctx.adHocKey ? {} : { alias: ctx.alias ?? DEFAULT_ALIAS }),
   });
   if (opts.wait === false) {
     if (emitJson({ Api: apiId, TaskId: taskId, Model: model, Raw: resp })) return;
@@ -1097,7 +1264,7 @@ async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): P
     console.error(t("gen.submittedWaiting", { id: taskId }));
   }
   const { result, raw } = await poll(ctx, family, apiId, model, taskId, opts);
-  await finish(ctx, result, raw, opts, taskId);
+  await finish(ctx, result, raw, opts, taskId, apiId);
 }
 
 /** +gen status 的参数 */
@@ -1115,12 +1282,20 @@ interface StatusOptions {
   verbose?: boolean;
 }
 
+/** 命令行显式给了哪些选项（commander 默认值不算）：没给的沿用提交记录 */
+interface GivenOptions {
+  area: boolean;
+  alias: boolean;
+  /** --timeout / --interval */
+  timing: boolean;
+}
+
 /**
  * +gen status <api> <task-id>：查单个任务（--wait / --result 等到结束并输出结果）。
- * 接口 ID 给出族（查询/解析逻辑），--model 可从本机提交记录补全。
- * areaGiven：命令行显式给了 --area（否则沿用提交时的地域）。
+ * 接口 ID 给出族（查询/解析逻辑），--model 可从本机提交记录补全；
+ * 地域与 Key 别名命令行没给时沿用提交时的。
  */
-async function statusCommand(apiId: string, taskId: string, opts: StatusOptions, areaGiven: boolean, timingGiven: boolean, globals: GlobalArgs): Promise<void> {
+async function statusCommand(apiId: string, taskId: string, opts: StatusOptions, given: GivenOptions, globals: GlobalArgs): Promise<void> {
   const api = requireApi(apiId);
   const family = api.family;
   if (api.sync) {
@@ -1136,20 +1311,21 @@ async function statusCommand(apiId: string, taskId: string, opts: StatusOptions,
   if (!apiSupportsModel(api, model)) {
     throw new Error(t("gen.modelNotInApi", { model, api: apiId, models: api.models.join(" | ") }));
   }
-  const area = areaGiven ? opts.area : known?.area ?? opts.area;
-  const ctx = contextOf({ ...opts, area }, known ? scopeOf(known, globals) : globals, model, family.vendor);
+  const area = given.area ? opts.area : known?.area ?? opts.area;
+  const alias = given.alias ? opts.alias : known?.alias ?? opts.alias;
+  const ctx = contextOf({ ...opts, area, alias }, known ? scopeOf(known, globals) : globals, model, family.vendor);
   if (ctx.profile !== resolveProfile(globals) || ctx.site !== resolveSite(globals)) {
     // 沿用了提交时的账号 / 站点，与当前默认不同：说一声，免得用户以为查错了号
     console.error(t("gen.status.scope", { profile: ctx.profile, site: ctx.site }));
   }
   if (opts.wait || opts.result) {
     const { result, raw } = await poll(ctx, family, apiId, model, taskId, opts);
-    await finish(ctx, result, raw, opts, taskId);
+    await finish(ctx, result, raw, opts, taskId, apiId);
     return;
   }
   // 显式给了 --timeout/--interval 却没 --wait：这两个参数只在等待模式下生效，
   // 静默忽略会让用户以为在等待（实际单次查询就返回了）——说一声
-  if (timingGiven && !isJson()) {
+  if (given.timing && !isJson()) {
     console.error(t("gen.status.timingNeedsWait"));
   }
   let raw: Obj;
@@ -1160,12 +1336,14 @@ async function statusCommand(apiId: string, taskId: string, opts: StatusOptions,
   }
   const result = parseResponse(family, raw);
   if (result.state === "succeeded" || result.state === "failed") {
-    await finish(ctx, result, raw, opts, taskId);
+    await finish(ctx, result, raw, opts, taskId, apiId);
     return;
   }
   recordState(taskId, result.state, new Date());
   if (emitJson({ Api: apiId, TaskId: taskId, State: result.state, Raw: raw })) return;
   console.log(t("gen.progress", { state: result.state }));
+  // 任务未结束时 --output 无物可存：说一声，免得用户以为已下载
+  if (opts.output) console.error(t("gen.status.outputNeedsDone", { cmd: `${statusCommandOf(apiId, taskId)} --output ${shellQuote(opts.output)}` }));
 }
 
 /** +gen tasks 的参数 */
@@ -1204,7 +1382,7 @@ function localTime(iso: string): string {
  * +gen tasks：列出本机提交过的异步任务（~/.thcli/gen-tasks.jsonl），不用记任务 ID。
  * 默认先向平台刷新未完成任务的状态（只查询，不提交、不消耗 token）；用各任务提交时的账号 / 站点 / 地域查。
  */
-async function tasksCommand(opts: TasksOptions, globals: GlobalArgs): Promise<void> {
+async function tasksCommand(opts: TasksOptions, aliasGiven: boolean, globals: GlobalArgs): Promise<void> {
   const limit = opts.limit === undefined ? DEFAULT_TASKS_LIMIT : Number(opts.limit);
   if (!Number.isInteger(limit) || limit <= 0) {
     throw new Error(t("gen.tasks.badLimit", { value: opts.limit }));
@@ -1226,8 +1404,9 @@ async function tasksCommand(opts: TasksOptions, globals: GlobalArgs): Promise<vo
       const ep = apiForTask(task);
       if (!ep?.family.query) return;
       try {
-        const ctx = contextOf({ area: task.area, alias: opts.alias, verbose: opts.verbose }, scopeOf(task, globals), task.model, ep.family.vendor);
-        const result = parseResponse(ep.family, await queryOnce(ctx, ep.family.query(task.model, task.taskId)));
+        const alias = aliasGiven ? opts.alias : task.alias ?? opts.alias;
+        const ctx = contextOf({ area: task.area, alias, verbose: opts.verbose }, scopeOf(task, globals), task.model, ep.family.vendor);
+        const result = parseResponse(ep.family, await queryOnce(ctx, ep.family.query(task.model, task.taskId), TASKS_REFRESH_MS));
         recordState(task.taskId, result.state, new Date());
         task.state = result.state;
       } catch {
@@ -1251,6 +1430,7 @@ async function tasksCommand(opts: TasksOptions, globals: GlobalArgs): Promise<vo
         Profile: task.profile,
         Site: task.site,
         Area: task.area,
+        Alias: task.alias ?? null,
         Saved: task.saved ?? [],
       })),
     )
@@ -1332,7 +1512,7 @@ function apiJson(api: ApiRef): Obj {
         Models: p.models,
         Usage: paramUsage(p),
         Desc: paramText(p.desc),
-        Default: p.default,
+        Default: typeof p.default === "function" ? undefined : p.default,
       })),
     ],
     Runtime: runtimeFlags(api),
@@ -1345,7 +1525,7 @@ function docsOf(doc: string | string[]): string[] {
   return Array.isArray(doc) ? doc : [doc];
 }
 
-function modelsCommand(opts: { api?: string }): void {
+function apisCommand(opts: { api?: string }): void {
   if (opts.api) {
     const api = requireApi(opts.api);
     if (!emitJson(apiJson(api))) printApiBlock(api);
@@ -1452,12 +1632,37 @@ const GEN_SUBCOMMANDS = new Set(["status", "tasks", "apis", "resource", "help"])
  * 接口字段 flag 按接口动态挂载：解析前从 argv 里取 +gen 后的第一个位置参数，只挂该接口的字段。
  * 这样 commander 能对未知 flag 报错，且不同接口的同名字段（如 --images）各自独立。
  * 返回 unknown：位置参数既不是接口也不是子命令（多半是接口 ID 写错）。
+ * 选项值不能当成接口 ID：boolFlags 之外的 --x（含尚未挂载的接口字段 flag，均带值）跳过其后一个参数。
  */
-function apiFromArgv(argv: string[]): ApiRef | "unknown" | undefined {
+export function apiFromArgv(argv: string[], boolFlags: ReadonlySet<string>): ApiRef | "unknown" | undefined {
   const at = argv.indexOf("+gen");
-  const token = at < 0 ? undefined : argv.slice(at + 1).find((x) => !x.startsWith("-"));
+  if (at < 0) return undefined;
+  let token: string | undefined;
+  for (let i = at + 1; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--") {
+      token = argv[i + 1];
+      break;
+    }
+    if (!arg.startsWith("-")) {
+      token = arg;
+      break;
+    }
+    if (!arg.includes("=") && !boolFlags.has(arg)) i++;
+  }
   if (!token || GEN_SUBCOMMANDS.has(token)) return undefined;
   return apiOf(token) ?? "unknown";
+}
+
+/** 不带值的开关选项名（apiFromArgv 据此判断哪些 flag 后面跟着值） */
+function boolFlagsOf(...cmds: Command[]): Set<string> {
+  const out = new Set<string>();
+  for (const c of cmds) {
+    for (const o of c.options) {
+      if (!o.required && !o.optional && o.long) out.add(o.long);
+    }
+  }
+  return out;
 }
 
 /** 装配 +gen */
@@ -1466,13 +1671,15 @@ export function registerGenCommands(program: Command, getGlobals: () => GlobalAr
 
   // 主命令：接口 ID 是位置参数，参数集合跟接口走。
   // commander 处理 --help 时不会收集位置参数，所以关掉默认 help 改自定义：--help 才能按接口输出参数详细说明。
-  const cmd = gen
-    .helpOption(false)
-    .argument("[api]", t("gen.arg.api"))
-    .option("--help", t("gen.opt.help"))
-    .option("--model <model>", t("gen.opt.model", { cmd: "thcli +gen apis" }));
+  const cmd = withCommonOptions(
+    gen
+      .helpOption(false)
+      .argument("[api]", t("gen.arg.api"))
+      .option("--help", t("gen.opt.help"))
+      .option("--model <model>", t("gen.opt.model", { cmd: "thcli +gen apis" })),
+  );
   // 接口字段：--<字段名>（下划线换连字符），只挂当前接口的；任意字段都可再用 --param / --body 覆盖
-  const argvApi = apiFromArgv(process.argv.slice(2));
+  const argvApi = apiFromArgv(process.argv.slice(2), boolFlagsOf(cmd, program));
   if (argvApi === "unknown") {
     // 接口 ID 写错时不挂字段 flag：放行未知选项，由 action 报「未知接口」
     cmd.allowUnknownOption();
@@ -1481,7 +1688,7 @@ export function registerGenCommands(program: Command, getGlobals: () => GlobalAr
       cmd.option(paramFlagSyntax(p), paramText(p.desc));
     }
   }
-  withCommonOptions(cmd).action(async (api: string | undefined, opts: GenOptions & { help?: boolean }) => {
+  cmd.action(async (api: string | undefined, opts: GenOptions & { help?: boolean }) => {
     if (opts.help) {
       // 带接口：只输出该接口的用法与参数；不带接口（或接口未知）才输出 +gen 总体用法
       const ep = api ? apiOf(api) : undefined;
@@ -1518,8 +1725,11 @@ export function registerGenCommands(program: Command, getGlobals: () => GlobalAr
       api,
       taskId,
       opts,
-      command.getOptionValueSource("area") === "cli",
-      command.getOptionValueSource("timeout") === "cli" || command.getOptionValueSource("interval") === "cli",
+      {
+        area: command.getOptionValueSource("area") === "cli",
+        alias: command.getOptionValueSource("alias") === "cli",
+        timing: command.getOptionValueSource("timeout") === "cli" || command.getOptionValueSource("interval") === "cli",
+      },
       getGlobals(),
     ),
   );
@@ -1533,14 +1743,14 @@ export function registerGenCommands(program: Command, getGlobals: () => GlobalAr
     .option("--all", t("gen.tasks.opt.all"))
     .option("--alias <alias>", t("opt.aliasPick"), DEFAULT_ALIAS)
     .option("--verbose", t("gen.opt.verbose"))
-    .action(async (opts: TasksOptions) => tasksCommand(opts, getGlobals()));
+    .action(async (opts: TasksOptions, command: Command) => tasksCommand(opts, command.getOptionValueSource("alias") === "cli", getGlobals()));
 
   gen
     .command("apis")
     .helpOption(true)
     .description(t("gen.apis.desc"))
     .argument("[api]", t("gen.apis.arg.api"))
-    .action((api: string | undefined) => modelsCommand({ api }));
+    .action((api: string | undefined) => apisCommand({ api }));
 
   const resource = gen.command("resource").helpOption(true).description(t("gen.resource.desc"));
   for (const [name, res] of Object.entries(KLING_RESOURCES)) {

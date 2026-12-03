@@ -1,6 +1,6 @@
 {
   "name": "tencent-tokenhub-cli",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "THCLI — Tencent Cloud LLM platform command line interface",
   "type": "module",
   "bin": {
@@ -19,7 +19,7 @@
     "dev": "tsup --watch",
     "start": "node dist/main.cjs",
     "typecheck": "tsc --noEmit",
-    "test:only": "node -e \"require('fs').rmSync('dist-test',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node --test \"dist-test/test/**/*.test.js\"",
+    "test:only": "node -e \"require('fs').rmSync('dist-test',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node --test dist-test/test",
     "test": "npm run build && npm run test:only",
     "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm run test:only"

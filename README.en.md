@@ -54,7 +54,8 @@ thcli auth login --browser no
 | `models` | Model catalog: list, details, side-by-side comparison |
 | `endpoint` | Inference endpoints: list, details, reconfiguration, deletion |
 | `deploy` | Create an inference endpoint for a model |
-| `+chat` | Chat with a model (the only command that invokes the inference API) |
+| `+chat` | Chat with a model; supports multi-image / video understanding |
+| `+gen` | Image / video / 3D / audio generation (submit, poll, download; billed by usage) |
 | `chat-config` | Manage the API key used for conversations locally |
 | `key` | API keys: create, update, list, enable/disable, reveal |
 | `plan` | Plans (Token Plan): purchase, renewal, dedicated keys, usage |
@@ -121,6 +122,35 @@ The endpoint `+chat` connects to varies by site and region:
 
 The main domain follows the site (`tencentmaas` / `tencentcloudmaas`), while the `-intl` suffix follows the region — so "China/Guangzhou" and "International/Guangzhou" are two different endpoints. Chat requests are authenticated with `Bearer <APIKey>`.
 
+## Multimodal Understanding and Generation
+
+Image / video **understanding** is just chat: `+chat --input` is repeatable, local files are Base64-encoded automatically (the platform has no upload API), and public URLs are passed through as-is:
+
+```shell
+thcli +chat --model hy-vision-2.0-instruct --input a.png --input b.png "Compare the two images"
+thcli +chat --model kimi-k3 --input https://example.com/clip.mp4 "What happens in this video?"
+```
+
+Image / video / 3D / audio **generation** uses `+gen <API ID>`. Async tasks are polled automatically, and `--output` downloads the results directly (result URLs expire after about 12 hours).
+Options are organized per API: each API's options are the request body fields of the official API, with the flag name equal to the field name (underscores become hyphens). Pass arrays as JSON arrays and objects as JSON objects; fields that accept Base64 also accept a local path, which is encoded automatically:
+
+```shell
+thcli +gen apis                                                  # List all APIs
+thcli +gen wand/hidream-image/images/generations --prompt "An orange kitten" --output ./out
+thcli +gen wand/hunyuan-video/generation --prompt "A puppy running on the grass" --image ./first.jpg --output ./out
+thcli +gen api/3d/submit --model hy-3d-3.1 --prompt "A cartoon puppy" --output ./out
+thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt "cat" --images '["./a.png"]' --size 2K
+```
+
+Add `--verbose` to see every request and raw response (keys masked, Base64 truncated); `--dry-run` only prints the final request body without sending it, which is handy for checking options.
+
+```shell
+thcli +gen wand/vidu/text-to-video --help             # All options, applicable models, and the official guide for this API
+thcli +gen status wand/vidu/text-to-video <task ID> --wait --output ./out
+thcli +gen tasks                                      # List async tasks submitted from this machine (when you forget a task ID)
+thcli +gen wand/si-image/generation --model seedream-image-v5.0-pro --prompt cat --param new_field:=1 --dry-run   # Override any field with --param / --body
+```
+
 ## Agent Integration
 
 `+connect` downloads Agent Skills from the remote source into the local cache at `~/.thcli/skills-cache/`, then copies them into your local agent's skills directory. On its next launch, the agent can drive `thcli` in natural language ("which model is the cheapest?", "why is this key failing?").
@@ -152,6 +182,7 @@ Everything lives under `~/.thcli/`:
 | `config.json` | 0644 | Optional; partially overrides built-in infrastructure config, field by field |
 | `log/` | 0600 | Call logs, see below |
 | `skills-cache/` | 0644 | Cache of Agent Skills downloaded by `+connect` |
+| `gen-tasks.jsonl` | 0600 | Async tasks submitted by `+gen` (task ID, API, model, prompt prefix, status); read by `+gen status` / `+gen tasks` |
 
 `{profile}.configure` is only created by `profile create` or `profile set --region`. It is perfectly normal for this file to be missing if you only use `auth login`; `region` falls back to the built-in default.
 
@@ -162,7 +193,7 @@ Under `~/.thcli/log/`, separated by profile, site, and channel:
 | File | Contents |
 |---|---|
 | `{profile}.{site}.tokenhub-plugin-console.log` | Control plane: cloud API actions, request_id, latency, success/failure |
-| `{profile}.{site}.tokenhub-plugin-chat.log` | Data plane: `+chat` model, channel, latency, success/failure |
+| `{profile}.{site}.tokenhub-plugin-chat.log` | Data plane: `+chat` / `+gen` model, channel, latency, success/failure |
 
 Logs record call metadata only — they **never contain request parameters or response bodies**, and keys never end up in logs. A file rotates to a `.1` backup once it exceeds 5 MB; the old backup is overwritten by the next rotation. Log write failures never affect the command itself.
 
@@ -180,7 +211,7 @@ thcli doctor error <code>   # Look up an error code
 
 ## Billing Notes
 
-Commands that may incur charges prompt for confirmation by default: `plan buy` / `renew` / `upgrade`, `endpoint postpaid on`, and `deploy`. `+chat` is billed by token. All other commands are read-only queries.
+Commands that may incur charges prompt for confirmation by default: `plan buy` / `renew` / `upgrade`, `endpoint postpaid on`, and `deploy`. `+chat` / `+gen` are billed by usage (video and 3D cost more per call). All other commands are read-only queries.
 
 ## Requirements
 
