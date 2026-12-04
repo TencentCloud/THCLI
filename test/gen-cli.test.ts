@@ -2,20 +2,19 @@
  * +gen 命令层：
  *   - 接口字段 flag（--dry-run 跑真实 CLI 进程）：flag 是按 argv 里的接口 ID 动态挂载的，注册表单测覆盖不到
  *     「flag 挂载 → commander 解析 → 本地文件编码 → 合并 → 校验」这条链路
- *   - help 写法改写：末位 help → --help；+gen help <子命令|接口> → +gen <子命令|接口> --help
- * 本地任务记录见 tasks.test.ts。
+ * 本地任务记录见 gen-tasks.test.ts；help 写法改写见 cli-lang.test.ts。
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 
-import { normalizeHelpArg } from "../../src/util/help-alias.js";
-import { apiFromArgv, backoffMs, dedupePath, download, fetchWithRetry, isConnectError, looksLikeLocalPath, parseSseBody, promptOf, redactArgv, retryCommand, saveTexts, submitFailureHint, withRateLimitRetry } from "../../src/commands/gen.js";
-import { initLang } from "../../src/core/i18n.js";
-import { expandHome } from "../../src/util/expand-home.js";
+import { apiFromArgv, backoffMs, dedupePath, download, fetchWithRetry, isConnectError, looksLikeLocalPath, parseSseBody, promptOf, redactArgv, retryCommand, saveTexts, submitFailureHint, withRateLimitRetry } from "../src/commands/gen.js";
+import { initLang } from "../src/core/i18n.js";
+import { expandHome } from "../src/util/expand-home.js";
 
 const CLI = path.join(process.cwd(), "dist", "main.cjs");
 
@@ -26,7 +25,7 @@ function run(args: string[]): { out: string; code: number } {
       env: { ...process.env, THCLI_LANG: "en" },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 60_000,
-      // 本地视频 dataUrl 编码后请求体可达数 MB（如 2.3MB mp4 → ~3MB base64），默认 1MB 会截断误报
+      // 请求体含 Base64 素材时输出可达数 MB，默认 1MB 会截断误报
       maxBuffer: 32 * 1024 * 1024,
     });
     return { out, code: 0 };
@@ -43,11 +42,11 @@ function body(args: string[]): Record<string, unknown> {
 }
 
 /** 子命令级执行（不带 --dry-run，apis/tasks 等子命令未挂该选项） */
-function runSub(args: string[]): { out: string; code: number } {
+function runSub(args: string[], env: NodeJS.ProcessEnv = { ...process.env, THCLI_LANG: "en" }): { out: string; code: number } {
   try {
     const out = execFileSync("node", [CLI, ...args], {
       encoding: "utf8",
-      env: { ...process.env, THCLI_LANG: "en" },
+      env,
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 60_000,
     });
@@ -62,9 +61,11 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thcli-gen-"));
   const png = path.join(dir, "a.png");
   fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-  // 真实 mp4 资产（vidu subjects[].videos 的 dataUrl 媒体编码用）
-  const mp4 = path.join(process.cwd(), "test", "assets", "videos", "dance-8s.mp4");
-  const mp3 = path.join(process.cwd(), "test", "assets", "audio", "commons-en-speech.mp3");
+  // 合成音视频：本地文件编码只校验扩展名与体积，不解析内容
+  const mp4 = path.join(dir, "a.mp4");
+  fs.writeFileSync(mp4, Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from("ftypisom", "latin1"), Buffer.alloc(180)]));
+  const mp3 = path.join(dir, "a.mp3");
+  fs.writeFileSync(mp3, Buffer.concat([Buffer.from("ID3", "latin1"), Buffer.alloc(197)]));
 
   it("flag 名即字段名：--prompt --size --layer-decomposition 直接进请求体", () => {
     const b = body(["wand/si-image/generation", "--model", "seedream-image-v5.0-pro", "--prompt", "cat", "--size", "2K", "--layer-decomposition", "true", "--watermark", "true"]);
@@ -256,7 +257,7 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
     // 缺陷回归：相对路径在 cwd 下不存在时曾被当普通 URL 字符串放行，
     // 直到服务端 url 校验 400002 才暴露，且已消耗一次提交
     assert.match(
-      run(["wand/asrproxy/async_create", "--model", "hy-asr-3.0-preview", "--input-url", "assets/audio/speech-zh-10s.wav"]).out,
+      run(["wand/asrproxy/async_create", "--model", "hy-asr-3.0-preview", "--input-url", "./no-such-dir/speech-zh-10s.wav"]).out,
       /only accepts a public URL/,
     );
     // 不存在的绝对路径同样拦截
@@ -308,27 +309,6 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
     const s = (b["subjects"] as Array<{ images: string[]; videos: string[] }>)[0]!;
     assert.match(s.images[0]!, /^data:image\/png;base64,/);
     assert.equal(s.videos[0], "https://x/dance.mp4");
-  });
-});
-
-const N = (...args: string[]): string[] => normalizeHelpArg(["node", "thcli", ...args]).slice(2);
-
-describe("normalizeHelpArg", () => {
-  it("末位 help 改写成 --help；前一项是选项名时不改", () => {
-    assert.deepEqual(N("+gen", "status", "help"), ["+gen", "status", "--help"]);
-    assert.deepEqual(N("+gen", "help"), ["+gen", "--help"]);
-    assert.deepEqual(N("agent", "install", "--name", "help"), ["agent", "install", "--name", "help"]);
-  });
-
-  it("+gen help <子命令|接口ID> 改写成 +gen <子命令|接口ID> --help", () => {
-    assert.deepEqual(N("+gen", "help", "status"), ["+gen", "status", "--help"]);
-    assert.deepEqual(N("+gen", "help", "tasks"), ["+gen", "tasks", "--help"]);
-    assert.deepEqual(N("+gen", "help", "resource", "kling-voice"), ["+gen", "resource", "kling-voice", "--help"]);
-    assert.deepEqual(N("--lang", "en", "+gen", "help", "wand/vidu/text-to-video"), ["--lang", "en", "+gen", "wand/vidu/text-to-video", "--help"]);
-  });
-
-  it("+gen 接口调用里的 help 值不改（如 --prompt help）", () => {
-    assert.deepEqual(N("+gen", "wand/si-image/generation", "--prompt", "help"), ["+gen", "wand/si-image/generation", "--prompt", "help"]);
   });
 });
 
@@ -516,6 +496,18 @@ describe("+gen 子命令 apis", () => {
     assert.notEqual(old.code, 0);
     assert.match(old.out, /\+gen apis/);
   });
+
+  it("apis <接口> --json 透出 Media 与 ModelNote", () => {
+    const video = runSub(["--json", "+gen", "apis", "wand/hunyuan-video/generation"]);
+    assert.equal(video.code, 0, video.out);
+    const params = (JSON.parse(video.out) as { Params: Array<{ Flag: string; Media?: { encoding: string } }> }).Params;
+    assert.equal(params.find((p) => p.Flag === "--image")?.Media?.encoding, "dataUrl");
+    assert.equal(params.find((p) => p.Flag === "--image-url")?.Media?.encoding, "urlOnly");
+
+    const image = runSub(["--json", "+gen", "apis", "wand/kling-image/generation"]);
+    assert.equal(image.code, 0, image.out);
+    assert.ok((JSON.parse(image.out) as { ModelNote?: string }).ModelNote, image.out);
+  });
 });
 
 describe("--output 防覆盖", () => {
@@ -639,5 +631,217 @@ describe("+gen 提交失败指引与任务记录提示词", () => {
     assert.equal(promptOf({ messages: [{ role: "user", content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] }] }), "a b");
     assert.equal(promptOf({ messages: [{ role: "user", content: "hi" }] }), "hi");
     assert.equal(promptOf({ contents: [{ type: "first_frame", url: "u" }] }), "");
+  });
+});
+
+describe("+gen status / tasks / resource 本地校验（不触网）", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thcli-res-"));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pngs = [1, 2, 3, 4, 5].map((i) => {
+    const f = path.join(dir, `${i}.png`);
+    fs.writeFileSync(f, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    return f;
+  });
+  const mp3 = path.join(dir, "a.mp3");
+  fs.writeFileSync(mp3, Buffer.concat([Buffer.from("ID3", "latin1"), Buffer.alloc(197)]));
+  // 素材校验在 require 之前，name / description 先齐备才能测到素材分支
+  const EL = ["resource", "kling-element", "create", "--element-name", "n", "--element-description", "d"];
+
+  it("status：本机无任务记录时推断不出模型，提示补 --model", () => {
+    for (const api of ["wand/vidu/text-to-video", "tenlai/asrproxy/create_rec_task"]) {
+      const { out, code } = runSub(["+gen", "status", api, "e2e-not-exist-999"]);
+      assert.notEqual(code, 0, api);
+      assert.match(out, /No local record of task e2e-not-exist-999/, api);
+      assert.match(out, /add --model <model used at submission>/, api);
+      assert.match(out, /thcli \+gen tasks/, api);
+    }
+  });
+
+  it("status 只查不提交：--param / --body / --dry-run / --no-wait 都不挂", () => {
+    for (const flag of ["--param", "--body", "--dry-run", "--no-wait"]) {
+      const { out, code } = runSub(["+gen", "status", "wand/vidu/text-to-video", "t1", flag]);
+      assert.notEqual(code, 0, flag);
+      assert.match(out, new RegExp(`unknown option '${flag}'`), flag);
+    }
+  });
+
+  it("tasks：--limit 须为正整数（0 / 负数 / 小数 / 非数字）", () => {
+    for (const v of ["0", "-1", "1.5", "abc"]) {
+      const { out, code } = runSub(["+gen", "tasks", "--limit", v]);
+      assert.notEqual(code, 0, v);
+      assert.match(out, new RegExp(`--limit needs a positive integer, got: ${v.replace(".", "\\.")}`), v);
+    }
+  });
+
+  it("resource kling-element create：图片张数与素材互斥", () => {
+    const one = run([...EL, "--images", pngs[0]!]);
+    assert.notEqual(one.code, 0);
+    assert.match(one.out, /An image subject needs at least 2 reference images/);
+
+    const five = run([...EL, ...pngs.flatMap((p) => ["--images", p])]);
+    assert.notEqual(five.code, 0);
+    assert.match(five.out, /A custom element takes at most 4 reference images/);
+
+    const both = run([...EL, "--images", pngs[0]!, "--ref-video", "https://x/a.mp4"]);
+    assert.notEqual(both.code, 0);
+    assert.match(both.out, /--images and --ref-video are mutually exclusive/);
+
+    const none = run(EL);
+    assert.notEqual(none.code, 0);
+    assert.match(none.out, /Creating an element requires --images or --ref-video/);
+  });
+
+  it("resource kling-element create：缺 --element-name 报必填（素材齐全时）", () => {
+    const { out, code } = run(["resource", "kling-element", "create", "--element-description", "d", "--images", pngs[0]!, "--images", pngs[1]!]);
+    assert.notEqual(code, 0);
+    assert.match(out, /Missing required param: --element-name/);
+  });
+
+  it("resource kling-element create：2 张图 → image_refer（正面 + refer_images，裸 Base64）", () => {
+    const b = body([...EL, "--images", pngs[0]!, "--images", pngs[1]!]);
+    assert.equal(b["reference_type"], "image_refer");
+    const list = b["element_image_list"] as { frontal_image: string; refer_images: Array<{ image_url: string }> };
+    assert.equal(list.frontal_image, fs.readFileSync(pngs[0]!).toString("base64"), "主体图片走裸 Base64");
+    assert.equal(list.refer_images.length, 1);
+    assert.equal(list.refer_images[0]!.image_url, fs.readFileSync(pngs[1]!).toString("base64"), "参考图同样走裸 Base64");
+    assert.equal(b["element_name"], "n");
+    assert.equal(b["element_description"], "d");
+  });
+
+  it("resource kling-voice create：素材二选一（都缺 / 都传）", () => {
+    const none = run(["resource", "kling-voice", "create", "--voice-name", "v"]);
+    assert.notEqual(none.code, 0);
+    assert.match(none.out, /Creating a voice requires --input \(reference audio\) or --video-id/);
+
+    const both = run(["resource", "kling-voice", "create", "--voice-name", "v", "--input", mp3, "--video-id", "vid1"]);
+    assert.notEqual(both.code, 0);
+    assert.match(both.out, /--input and --video-id are mutually exclusive/);
+
+    assert.deepEqual(body(["resource", "kling-voice", "create", "--voice-name", "v", "--video-id", "vid1"]), { voice_name: "v", video_id: "vid1" });
+  });
+
+  it("resource get / delete：必填 ID 选项缺失由 commander 拦下", () => {
+    const cases: Array<[string[], RegExp]> = [
+      [["+gen", "resource", "kling-element", "get"], /required option '--task-id <id>' not specified/],
+      [["+gen", "resource", "kling-element", "delete"], /required option '--element-id <id>' not specified/],
+      [["+gen", "resource", "kling-voice", "delete"], /required option '--voice-id <id>' not specified/],
+    ];
+    for (const [args, re] of cases) {
+      const { out, code } = runSub(args);
+      assert.notEqual(code, 0, args.join(" "));
+      assert.match(out, re, args.join(" "));
+    }
+  });
+});
+
+describe("+gen 轮询参数校验（触网前拦截）", () => {
+  // status --wait：pollTiming 在第一次查询之前校验，非法值不会发出请求。
+  // chatHost 指向本机未监听端口：校验若回归到请求之后，也不会打到真实端点。
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thcli-dead-"));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = path.join(dir, "config.json");
+  fs.writeFileSync(config, JSON.stringify({ sites: { cn: { regions: { gz: { chatHost: "127.0.0.1:1" } } } } }));
+  const env = { ...process.env, THCLI_LANG: "en", THCLI_CONFIG: config };
+  // --timeout 10：校验若回归，轮询撞本机拒连会在 10s 内以超时错误失败，而不是等默认 1800s
+  const base = ["+gen", "status", "wand/vidu/text-to-video", "t1", "--model", "vidu-video-q2", "--wait", "--timeout", "10", "--api-key", "sk-fake"];
+
+  it("--interval / --timeout 须为正数：非数字 / 0 / 负数 / 空串都在请求前报错", () => {
+    for (const flag of ["--interval", "--timeout"]) {
+      for (const v of ["abc", "0", "-1", ""]) {
+        const { out, code } = runSub([...base, flag, v], env);
+        assert.notEqual(code, 0, `${flag} ${v}`);
+        assert.match(out, new RegExp(`${flag} needs a positive number`), `${flag} ${v}`);
+      }
+    }
+  });
+});
+
+describe("Ctrl+C 中断指引（本地挂起端点 + 真 SIGINT）", () => {
+  const resDir = fs.mkdtempSync(path.join(os.tmpdir(), "thcli-sig-res-"));
+  after(() => fs.rmSync(resDir, { recursive: true, force: true }));
+
+  /**
+   * chatHost 指到一个只接受连接、永不响应的本地端口（THCLI_CONFIG 覆盖）：请求必然挂起，
+   * 连上即说明已进入请求段、指引已挂上，此时发 SIGINT。全程不碰真实端点、不计费。
+   */
+  async function interrupt(args: string[]): Promise<{ code: number | null; out: string }> {
+    const sockets: net.Socket[] = [];
+    const srv = net.createServer((s) => sockets.push(s));
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const port = (srv.address() as net.AddressInfo).port;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thcli-sig-"));
+    const config = path.join(dir, "config.json");
+    fs.writeFileSync(config, JSON.stringify({ sites: { cn: { regions: { gz: { chatHost: `127.0.0.1:${port}` } } } } }));
+    const child = spawn("node", [CLI, ...args], {
+      env: { ...process.env, THCLI_LANG: "en", THCLI_CONFIG: config },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => (out += d));
+    child.stderr.on("data", (d: Buffer) => (out += d));
+    const connected = new Promise<boolean>((resolve) => srv.once("connection", () => resolve(true)));
+    const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+    const TIMEOUT = Symbol("timeout");
+    // 两段等待都带上限：既不挂死整套测试，失败时也能从 out 看出卡在哪
+    const deadline = (ms: number) => {
+      let timer: NodeJS.Timeout | undefined;
+      const p = new Promise<typeof TIMEOUT>((resolve) => (timer = setTimeout(() => resolve(TIMEOUT), ms)));
+      return { p, stop: () => clearTimeout(timer) };
+    };
+    const waitConnect = deadline(15_000);
+    const waitExit = deadline(10_000);
+    try {
+      const started = await Promise.race([connected, exited.then(() => false), waitConnect.p]);
+      waitConnect.stop();
+      if (started === TIMEOUT) throw new Error(`15s 内未发起请求：${out}`);
+      assert.equal(started, true, `请求未发出就退出了：${out}`);
+      child.kill("SIGINT");
+      const code = await Promise.race([exited, waitExit.p]);
+      waitExit.stop();
+      if (code === TIMEOUT) throw new Error(`SIGINT 后 10s 未退出：${out}`);
+      return { code, out };
+    } finally {
+      waitConnect.stop();
+      waitExit.stop();
+      child.kill("SIGKILL");
+      for (const s of sockets) s.destroy();
+      srv.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("轮询等待中中断：退出码 130 + 任务 ID + 重查命令", async () => {
+    const { code, out } = await interrupt(["+gen", "status", "wand/vidu/text-to-video", "t1", "--model", "vidu-video-q2", "--wait", "--api-key", "sk-fake", "--timeout", "60"]);
+    assert.equal(code, 130, out);
+    assert.match(out, /Interrupted; the task is still running, task ID: t1/);
+    assert.match(out, /thcli \+gen status wand\/vidu\/text-to-video t1 --wait/);
+  });
+
+  it("同步提交中中断：提示可能已计费 + 可复制的重跑命令（凭证脱敏）", async () => {
+    const { code, out } = await interrupt(["+gen", "wand/si-image/generation", "--model", "seedream-image-v5.0-pro", "--prompt", "cat", "--api-key", "sk-fake"]);
+    assert.equal(code, 130, out);
+    assert.match(out, /may still be processed and billed/);
+    assert.match(out, /thcli \+gen wand\/si-image\/generation --model seedream-image-v5\.0-pro --prompt cat --api-key '<API_KEY>'/);
+    assert.ok(!out.includes("sk-fake"), out);
+  });
+
+  it("异步提交中中断：结果未知 + 指路 +gen tasks（不诱导重提防重复扣费）", async () => {
+    const { code, out } = await interrupt(["+gen", "wand/vidu/text-to-video", "--model", "vidu-video-q2", "--prompt", "cat", "--api-key", "sk-fake"]);
+    assert.equal(code, 130, out);
+    assert.match(out, /the request was sent, outcome unknown\. Recent tasks: thcli \+gen tasks/);
+  });
+
+  it("resource 创建提交中中断：同样按结果未知提示", async () => {
+    const images = [1, 2].map((i) => {
+      const f = path.join(resDir, `${i}.png`);
+      fs.writeFileSync(f, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      return f;
+    });
+    const { code, out } = await interrupt([
+      "+gen", "resource", "kling-element", "create", "--element-name", "n", "--element-description", "d",
+      "--images", images[0]!, "--images", images[1]!, "--api-key", "sk-fake",
+    ]);
+    assert.equal(code, 130, out);
+    assert.match(out, /the request was sent, outcome unknown\. Recent tasks: thcli \+gen tasks/);
   });
 });

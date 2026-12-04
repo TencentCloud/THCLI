@@ -1502,6 +1502,7 @@ function apiJson(api: ApiRef): Obj {
     Kind: api.kind,
     Models: api.models,
     Sync: api.sync,
+    ModelNote: api.modelNote ? paramText(api.modelNote) : undefined,
     Params: [
       { Flag: "--model", Field: "model", Kind: "value", Required: api.models.length > 1, Desc: model.desc },
       ...api.params.map((p) => ({
@@ -1513,6 +1514,7 @@ function apiJson(api: ApiRef): Obj {
         Usage: paramUsage(p),
         Desc: paramText(p.desc),
         Default: typeof p.default === "function" ? undefined : p.default,
+        Media: p.media,
       })),
     ],
     Runtime: runtimeFlags(api),

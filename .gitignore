@@ -33,5 +33,11 @@ skills/
 tools/
 assets/
 
+# 本地 e2e 脚本（需真实素材与数据面 Key，不入库）
+test/e2e_test_run.sh
+
+# e2e / 内联产物统一输出目录（生成结果与运行日志，不入库）
+test/thcli-output/
+
 # 工具生成的本地目录
 .xac/

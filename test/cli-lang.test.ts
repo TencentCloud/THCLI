@@ -12,6 +12,8 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, it } from "node:test";
 
+import { normalizeHelpArg } from "../src/util/help-alias.js";
+
 const CLI = path.join(process.cwd(), "dist", "main.cjs");
 const CJK = /[一-鿿]/;
 
@@ -156,5 +158,26 @@ describe("CLI 输出语言", () => {
   it("lang 命令自身双语可用", () => {
     const out = run(["lang", "list"], "en");
     assert.ok(out.includes("zh") && out.includes("en"), `lang list 输出异常：\n${out}`);
+  });
+});
+
+const N = (...args: string[]): string[] => normalizeHelpArg(["node", "thcli", ...args]).slice(2);
+
+describe("normalizeHelpArg", () => {
+  it("末位 help 改写成 --help；前一项是选项名时不改", () => {
+    assert.deepEqual(N("+gen", "status", "help"), ["+gen", "status", "--help"]);
+    assert.deepEqual(N("+gen", "help"), ["+gen", "--help"]);
+    assert.deepEqual(N("agent", "install", "--name", "help"), ["agent", "install", "--name", "help"]);
+  });
+
+  it("+gen help <子命令|接口ID> 改写成 +gen <子命令|接口ID> --help", () => {
+    assert.deepEqual(N("+gen", "help", "status"), ["+gen", "status", "--help"]);
+    assert.deepEqual(N("+gen", "help", "tasks"), ["+gen", "tasks", "--help"]);
+    assert.deepEqual(N("+gen", "help", "resource", "kling-voice"), ["+gen", "resource", "kling-voice", "--help"]);
+    assert.deepEqual(N("--lang", "en", "+gen", "help", "wand/vidu/text-to-video"), ["--lang", "en", "+gen", "wand/vidu/text-to-video", "--help"]);
+  });
+
+  it("+gen 接口调用里的 help 值不改（如 --prompt help）", () => {
+    assert.deepEqual(N("+gen", "wand/si-image/generation", "--prompt", "help"), ["+gen", "wand/si-image/generation", "--prompt", "help"]);
   });
 });

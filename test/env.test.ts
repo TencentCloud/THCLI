@@ -26,7 +26,9 @@ import {
   allowedRegions,
   chatHostOf,
   cloudApiHostOf,
+  cloudRegionArea,
   DEFAULT_ENV,
+  deepMerge,
   envConfigOf,
   cloudApiHostIpOf,
   insecureTlsOf,
@@ -220,5 +222,27 @@ describe("跳过 TLS 校验的边界", () => {
     // DEFAULT_ENV 无条件返回 false，这条比配置优先级更硬
     const out = run(["env", "current"], { envs: { prod: { insecureTls: true } } });
     assert.doesNotMatch(out, /跳过 TLS|skips TLS/, `prod 的 TLS 校验被配置放开了：\n${out}`);
+  });
+});
+
+describe("诊断地域（doctor model --region → 数据面 area）", () => {
+  it("ap-guangzhou→gz、ap-singapore→sg；未传 / 未知地域回 gz", () => {
+    assert.equal(cloudRegionArea("ap-guangzhou"), "gz");
+    assert.equal(cloudRegionArea("ap-singapore"), "sg");
+    assert.equal(cloudRegionArea(undefined), "gz");
+    assert.equal(cloudRegionArea("ap-shanghai"), "gz");
+  });
+});
+
+describe("deepMerge", () => {
+  it("深合并对象、整体替换数组、override 为 undefined 时保留 base", () => {
+    assert.deepEqual(deepMerge({ a: 1 }, undefined), { a: 1 });
+    assert.deepEqual(deepMerge({ a: { x: 1, y: 2 }, l: [1] }, { a: { y: 3 }, l: [2] }), { a: { x: 1, y: 3 }, l: [2] });
+  });
+
+  it("跳过原型链键名", () => {
+    const merged = deepMerge({ a: 1 } as Record<string, unknown>, JSON.parse('{"__proto__":{"polluted":1},"b":2}'));
+    assert.deepEqual(merged, { a: 1, b: 2 });
+    assert.equal(({} as Record<string, unknown>)["polluted"], undefined);
   });
 });
