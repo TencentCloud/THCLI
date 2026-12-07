@@ -1,26 +1,16 @@
 /**
  * +gen 的 doctor 诊断：服务侧可用性（模型状态 / 接入点 / 计费）、按量 Key 云端状态判断（gen-check；
  * 打码比对复用 key-picker 的 matchesMasked，测试在 agent-config）。
- * 报错时附的 doctor 诊断命令（errors.ts 的 diagnoseCommandOf）见 errors.test.ts。
+ * 报错时附的 doctor 诊断命令（errors.ts 的 diagnoseCommandOf）见 i18n.test.ts；诊断地域见 env.test.ts。
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { cloudRegionArea } from "../../src/core/config.js";
-import { keyCoversModel, quotaExhausted, remainingFreeQuota, serviceCheck } from "../../src/core/gen-check.js";
+import { keyCoversModel, quotaExhausted, remainingFreeQuota, serviceCheck } from "../src/core/gen-check.js";
 
 const NOW = Date.parse("2026-10-15T00:00:00Z");
 const free = (used: number, total: number, expire = "2027-01-01T00:00:00Z") =>
   JSON.stringify({ FreeQuota: { TotalQuota: total, UsedQuota: used, ExpireTime: expire } });
-
-describe("诊断地域（doctor model --region → 数据面 area）", () => {
-  it("ap-guangzhou→gz、ap-singapore→sg；未传 / 未知地域回 gz", () => {
-    assert.equal(cloudRegionArea("ap-guangzhou"), "gz");
-    assert.equal(cloudRegionArea("ap-singapore"), "sg");
-    assert.equal(cloudRegionArea(undefined), "gz");
-    assert.equal(cloudRegionArea("ap-shanghai"), "gz");
-  });
-});
 
 describe("服务侧可用性（doctor model）", () => {
   it("模型：查不到 / 已下线直接阻断；pre-offline 仍按后续环节判断", () => {

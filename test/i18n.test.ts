@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { CLOUD_CODES, ERROR_CODES, GATEWAY_CODES, lookupError } from "../src/core/errors.js";
+import { CLOUD_CODES, diagnoseCommandOf, ERROR_CODES, extractErrorDetail, gatewayErrorLines, GATEWAY_CODES, lookupError } from "../src/core/errors.js";
 import { initLang, lang, placeholdersOf, SUPPORTED_LANGS, t } from "../src/core/i18n.js";
 import { EN } from "../src/locales/en.js";
 import { ZH } from "../src/locales/zh.js";
@@ -217,5 +217,57 @@ describe("错误码释义完整性", () => {
     for (const code of GATEWAY_CODES) {
       assert.match(code, /^\d{6}$/, `${code} 不是六位数字码`);
     }
+  });
+});
+
+describe("报错时附 doctor 诊断命令", () => {
+  it("只对 Key / 范围 / 后付费类码附上", () => {
+    assert.equal(diagnoseCommandOf("m"), "thcli doctor model --id m");
+    const diagnose = "thcli doctor model --id m";
+    for (const code of ["401002", "401006", "401007", "401008", "403002"]) {
+      const lines = gatewayErrorLines({ error: { code } }, "r", { diagnose });
+      assert.ok(lines.some((l) => l.includes(diagnose)), code);
+    }
+    const other = gatewayErrorLines({ error: { code: "429001" } }, "r", { diagnose });
+    assert.ok(!other.some((l) => l.includes(diagnose)), "限流类不附诊断");
+    const none = gatewayErrorLines({ error: { code: "401002" } }, "r");
+    assert.ok(!none.some((l) => l.includes("thcli doctor model --id")), "不传 diagnose 时不附（+chat）");
+  });
+
+  it("401006 的修复建议包含 Key 范围不含模型这一原因（网关对范围外模型返回 401006 而非 403002）", () => {
+    assert.match(lookupError("401006")!.fix, /key scope/);
+    assert.match(lookupError("401002")!.fix, /key enable/);
+  });
+
+  it("401001 的修复命令是 chat-config，不再是不存在的 auth set --type", () => {
+    const fix = lookupError("401001")!.fix;
+    assert.match(fix, /chat-config set --type th/);
+    assert.doesNotMatch(fix, /auth set/);
+  });
+});
+
+describe("网关错误说明：译文笼统时附上游原文（502001 缺陷回归）", () => {
+  // 缺陷场景：长文本 TTS 走 hex 输出被上游拒，message_zh 是笼统的「后端语音服务返回业务错误」，
+  // 原文「response size too large … please set Output.Type=url」才是排障线索，不能被译文折叠掉
+  it("中文环境：两者并存且不同 → 译文（原文：…）；缺失或相同则不附", () => {
+    initLang("zh");
+    assert.equal(
+      extractErrorDetail({ error: { code: "502001", message: "response size too large for base64 output, please set Output.Type=url", message_zh: "后端语音服务返回业务错误" } }),
+      "后端语音服务返回业务错误（原文：response size too large for base64 output, please set Output.Type=url）",
+    );
+    assert.equal(extractErrorDetail({ error: { message: "only english" } }), "only english");
+    assert.equal(extractErrorDetail({ error: { message: "same", message_zh: "same" } }), "same");
+    assert.equal(extractErrorDetail({ error: { message: "fallback", message_zh: "" } }), "fallback", "空译文按缺失处理，回退原文（旧行为会返回空串）");
+    assert.equal(extractErrorDetail("plain text"), "plain text");
+  });
+
+  it("英文环境：主显原文，不附中文译文", () => {
+    initLang("en");
+    assert.equal(extractErrorDetail({ error: { message: "m", message_zh: "中" } }), "m");
+    assert.equal(extractErrorDetail({ error: { message_zh: "中" } }), "中");
+  });
+
+  it("502001 的修复建议含 --output-format url", () => {
+    assert.match(lookupError("502001")!.fix, /--output-format url/);
   });
 });

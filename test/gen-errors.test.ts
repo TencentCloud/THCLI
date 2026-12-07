@@ -1,14 +1,12 @@
 /**
  * gen-errors.ts：厂商错误码（《厂商错误码说明》）各厂商错误字段的定位与解析、码表查询、展示行，
  * 以及平台网关错误在 +gen 场景下的补充（401007/401008 → models activate、上游码、按报错原文的建议）。
- * 响应样例取自文档里的示例结构。
+ * 响应样例取自文档里的示例结构。平台网关错误本身的释义与诊断命令见 i18n.test.ts。
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { diagnoseCommandOf, extractErrorDetail, gatewayErrorLines, lookupError } from "../../src/core/errors.js";
-import { familyOf } from "../../src/core/gen-registry.js";
-import { initLang } from "../../src/core/i18n.js";
+import { lookupError } from "../src/core/errors.js";
 import {
   extractVendorError,
   findVendorErrors,
@@ -19,7 +17,7 @@ import {
   vendorCodes,
   vendorErrorLines,
   VENDORS,
-} from "../../src/core/gen-errors.js";
+} from "../src/core/gen-errors.js";
 
 describe("厂商错误字段定位（提交期 / 生成期）", () => {
   it("PixVerse：ErrCode≠0 为提交期错误；Resp.status 7/8 为生成期失败；ErrCode=0 且运行中不算错误", () => {
@@ -153,21 +151,6 @@ describe("厂商错误展示", () => {
   });
 });
 
-describe("模型族的厂商标注", () => {
-  it("第三方模型都标注了厂商，平台自研模型不标", () => {
-    const expect: Array<[string, string | undefined]> = [
-      ["pixverse-video-v6.0", "pixverse"],
-      ["kling-video-v3", "kling"],
-      ["vidu-video-q3-pro", "vidu"],
-      ["minimax-video-v2.3", "minimax"],
-      ["minimax-video-h3", "minimax-h3"],
-      ["hy-image-v3.5-preview", undefined],
-      ["seedream-image-v5.0-pro", undefined],
-    ];
-    for (const [model, vendor] of expect) assert.equal(familyOf(model)?.vendor, vendor, model);
-  });
-});
-
 describe("+gen 场景的修复建议", () => {
   it("401007/401008 给 models activate <模型>，其它码不变", () => {
     assert.match(genFixOf("401008", "kling-video-v3")!, /models activate kling-video-v3/);
@@ -177,57 +160,5 @@ describe("+gen 场景的修复建议", () => {
     assert.ok(lines.some((l) => /models activate seedream-image-v5\.0-pro/.test(l)));
     assert.equal(lines.at(-1), "Request ID: rid");
     assert.equal(genErrorLines("<html>oops</html>", undefined).length, 2, "非 JSON：说明 + Request ID，无错误码行");
-  });
-});
-
-describe("报错时附 doctor 诊断命令", () => {
-  it("只对 Key / 范围 / 后付费类码附上", () => {
-    assert.equal(diagnoseCommandOf("m"), "thcli doctor model --id m");
-    const diagnose = "thcli doctor model --id m";
-    for (const code of ["401002", "401006", "401007", "401008", "403002"]) {
-      const lines = gatewayErrorLines({ error: { code } }, "r", { diagnose });
-      assert.ok(lines.some((l) => l.includes(diagnose)), code);
-    }
-    const other = gatewayErrorLines({ error: { code: "429001" } }, "r", { diagnose });
-    assert.ok(!other.some((l) => l.includes(diagnose)), "限流类不附诊断");
-    const none = gatewayErrorLines({ error: { code: "401002" } }, "r");
-    assert.ok(!none.some((l) => l.includes("thcli doctor model --id")), "不传 diagnose 时不附（+chat）");
-  });
-
-  it("401006 的修复建议包含 Key 范围不含模型这一原因（网关对范围外模型返回 401006 而非 403002）", () => {
-    assert.match(lookupError("401006")!.fix, /key scope/);
-    assert.match(lookupError("401002")!.fix, /key enable/);
-  });
-
-  it("401001 的修复命令是 chat-config，不再是不存在的 auth set --type", () => {
-    const fix = lookupError("401001")!.fix;
-    assert.match(fix, /chat-config set --type th/);
-    assert.doesNotMatch(fix, /auth set/);
-  });
-});
-
-describe("网关错误说明：译文笼统时附上游原文（502001 缺陷回归）", () => {
-  // 缺陷场景：长文本 TTS 走 hex 输出被上游拒，message_zh 是笼统的「后端语音服务返回业务错误」，
-  // 原文「response size too large … please set Output.Type=url」才是排障线索，不能被译文折叠掉
-  it("中文环境：两者并存且不同 → 译文（原文：…）；缺失或相同则不附", () => {
-    initLang("zh");
-    assert.equal(
-      extractErrorDetail({ error: { code: "502001", message: "response size too large for base64 output, please set Output.Type=url", message_zh: "后端语音服务返回业务错误" } }),
-      "后端语音服务返回业务错误（原文：response size too large for base64 output, please set Output.Type=url）",
-    );
-    assert.equal(extractErrorDetail({ error: { message: "only english" } }), "only english");
-    assert.equal(extractErrorDetail({ error: { message: "same", message_zh: "same" } }), "same");
-    assert.equal(extractErrorDetail({ error: { message: "fallback", message_zh: "" } }), "fallback", "空译文按缺失处理，回退原文（旧行为会返回空串）");
-    assert.equal(extractErrorDetail("plain text"), "plain text");
-  });
-
-  it("英文环境：主显原文，不附中文译文", () => {
-    initLang("en");
-    assert.equal(extractErrorDetail({ error: { message: "m", message_zh: "中" } }), "m");
-    assert.equal(extractErrorDetail({ error: { message_zh: "中" } }), "中");
-  });
-
-  it("502001 的修复建议含 --output-format url", () => {
-    assert.match(lookupError("502001")!.fix, /--output-format url/);
   });
 });

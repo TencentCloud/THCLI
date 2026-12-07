@@ -1,7 +1,7 @@
 /**
  * 本地任务记录（~/.thcli/gen-tasks.jsonl，全部写临时文件）：
  * 提交与状态合并、坏行容错、旧格式兼容、截断 / 权限 / 压缩、scope 沿用、刷新策略、并发工具。
- * 从 cli.test.ts 拆出（那边留命令层行为：--dry-run 链路与 help 改写）。
+ * 从 gen-cli.test.ts 拆出（那边留命令层行为：--dry-run 链路）。
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { findTask, forEachLimit, type GenTask, loadTasks, needsRefresh, recordState, recordSubmitted, scopeOf } from "../../src/core/gen-tasks.js";
+import { findTask, forEachLimit, type GenTask, loadTasks, needsRefresh, recordState, recordSubmitted, scopeOf } from "../src/core/gen-tasks.js";
 
 function tmpFile(): string {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "thcli-tasks-")), "gen-tasks.jsonl");
