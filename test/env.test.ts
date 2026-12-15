@@ -18,6 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
@@ -85,6 +86,53 @@ function run(args: string[], config?: unknown): string {
   }
 }
 
+/** 「内置环境」这组断言在隔离子进程里的求值结果 */
+interface Builtin {
+  envs: string[];
+  defaultEnv: string;
+  defaultEnvConfig: Record<string, unknown>;
+  unknownEnvConfig: Record<string, unknown>;
+  unknownHostIp: string | undefined;
+  prod: { apiEndpoint?: string; chatHostPrefix?: string; routeByUserId?: boolean };
+  prodEndpoint: string | undefined;
+  camHost: string;
+  monitorHost: string;
+}
+
+/**
+ * 在「没有 config.json 的临时 HOME」的子进程里读取内置配置。
+ *
+ * 本测试进程 import config 模块时，就已经读过开发机真实的 ~/.thcli/config.json（模块级
+ * 缓存，同进程无法重载）。直接在本进程断言「只内置 prod」，测到的是开发机的本地配置
+ * 而不是代码：本机只要声明过自定义环境，这条就会失败，并连带卡住 npm publish 的
+ * prepublishOnly。
+ */
+function readBuiltin(): Builtin {
+  const config = pathToFileURL(path.join(process.cwd(), "dist-test", "src", "core", "config.js")).href;
+  const script = `
+    import(process.argv[1]).then((m) => process.stdout.write(JSON.stringify({
+      envs: m.allowedEnvs(),
+      defaultEnv: m.DEFAULT_ENV,
+      defaultEnvConfig: m.envConfigOf(m.DEFAULT_ENV),
+      unknownEnvConfig: m.envConfigOf("nope"),
+      unknownHostIp: m.cloudApiHostIpOf("nope"),
+      prod: m.envConfigOf("prod"),
+      prodEndpoint: m.apiEndpointOf("prod"),
+      camHost: m.cloudApiHostOf("prod", "cam"),
+      monitorHost: m.cloudApiHostOf("prod", "monitor"),
+    })));
+  `;
+  // 不继承 THCLI_* / TENCENTCLOUD_*：这些变量能在子进程里盖过内置配置
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(THCLI_|TENCENTCLOUD_)/.test(key)));
+  const out = execFileSync(process.execPath, ["-e", script, config], {
+    encoding: "utf8",
+    env: { ...env, HOME: home, USERPROFILE: home },
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 60_000,
+  });
+  return JSON.parse(out) as Builtin;
+}
+
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "thcli-env-test-"));
   fs.mkdirSync(path.join(home, ".thcli"), { recursive: true });
@@ -98,28 +146,30 @@ afterEach(() => {
 });
 
 describe("内置环境", () => {
+  // 首次用到时在隔离 HOME 的子进程里求值一次，组内复用（此时 beforeEach 已建好临时 HOME）
+  let builtin: Builtin | undefined;
+  const b = (): Builtin => (builtin ??= readBuiltin());
+
   it("只内置 prod —— 其余环境是用户配置的事，不进仓库", () => {
-    assert.deepEqual(allowedEnvs(), ["prod"]);
-    assert.equal(DEFAULT_ENV, "prod");
+    assert.deepEqual(b().envs, ["prod"]);
+    assert.equal(b().defaultEnv, "prod");
   });
 
   it("prod 不换 endpoint、不加前缀、不带账号头", () => {
-    const conf = envConfigOf("prod");
     // apiEndpoint 为 undefined 表示交给 SDK 用内置正式地址，而不是传空串
-    assert.equal(conf.apiEndpoint, undefined);
-    assert.equal(apiEndpointOf("prod"), undefined);
-    assert.ok(!conf.chatHostPrefix);
-    assert.ok(!conf.routeByUserId);
+    assert.equal(b().prodEndpoint, undefined);
+    assert.ok(!b().prod.chatHostPrefix);
+    assert.ok(!b().prod.routeByUserId);
   });
 
   it("prod 的其它云产品 host 不带中缀", () => {
-    assert.equal(cloudApiHostOf("prod", "cam"), "cam.tencentcloudapi.com");
-    assert.equal(cloudApiHostOf("prod", "monitor"), "monitor.tencentcloudapi.com");
+    assert.equal(b().camHost, "cam.tencentcloudapi.com");
+    assert.equal(b().monitorHost, "monitor.tencentcloudapi.com");
   });
 
   it("未知环境按缺省环境处理，不抛错", () => {
-    assert.deepEqual(envConfigOf("nope"), envConfigOf(DEFAULT_ENV));
-    assert.equal(cloudApiHostIpOf("nope"), undefined);
+    assert.deepEqual(b().unknownEnvConfig, b().defaultEnvConfig);
+    assert.equal(b().unknownHostIp, undefined);
   });
 });
 

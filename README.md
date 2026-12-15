@@ -53,9 +53,11 @@ thcli auth login --browser no
 |---|---|
 | `auth` | 登录、登出、手填永久密钥、查看登录态 |
 | `models` | 模型广场：列表、详情、比价 |
+| `tools` | 媒体工具目录：列表、详情、价格、搜索、对比、免费额度与开通 |
 | `endpoint` | 推理接入点：列表、详情、改配、删除 |
 | `deploy` | 为模型创建推理接入点 |
 | `+chat` | 与模型对话，支持多图 / 视频理解 |
+| `+tool` | 媒体处理：图片超分/抠图/扩图/擦除，视频转码/增强/擦除/配音，音频降噪/分离 |
 | `+gen` | 生图 / 生视频 / 生 3D / 语音（提交、轮询、下载；按量计费） |
 | `chat-config` | 本地维护对话用的 API Key |
 | `key` | API 密钥：增删改查、启停、查明文 |
@@ -76,6 +78,18 @@ thcli auth login --browser no
 thcli --help
 thcli plan --help
 thcli plan key create --help
+```
+
+## 媒体处理工具
+
+`tools` 用于查询媒体工具目录，`+tool` 用于提交和查询图片 / 视频 / 音频处理任务。完整用法和参数见 [docs/media-tools.md](./docs/media-tools.md)：
+
+```shell
+thcli tools list                                                        # 查询工具目录
+thcli tools get --id image-cutout                                       # 查看规格和计费
+thcli +tool image-cutout https://example.com/a.png --version 1.0-flash   # 默认异步：只提交，返回 task_id
+thcli +tool task image-cutout <task_id>                                 # 查询任务
+thcli +tool image-erase-1.0 https://example.com/a.png --prompt "擦除角落的文字" --wait
 ```
 
 ## 全局选项
