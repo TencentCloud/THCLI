@@ -14,6 +14,7 @@ import { registerDoctorCommands } from "./commands/doctor.js";
 import { registerEndpointCommands } from "./commands/endpoint.js";
 import { registerKeyCommands } from "./commands/key.js";
 import { registerModelCommands } from "./commands/models.js";
+import { registerToolCatalogCommands } from "./commands/tools.js";
 import { registerPlanCommands } from "./commands/plan.js";
 import { registerProfileCommands } from "./commands/profile.js";
 import { registerSiteCommands } from "./commands/site.js";
@@ -23,6 +24,7 @@ import { registerMonitorCommands } from "./commands/monitor.js";
 import { registerUsageCommands } from "./commands/usage.js";
 import { registerEquipCommands } from "./commands/agent.js";
 import { registerConnectCommands } from "./commands/connect.js";
+import { registerToolCommands } from "./commands/tool.js";
 import { registerGenCommands } from "./commands/gen.js";
 import type { GlobalArgs } from "./core/credentials.js";
 import { initLang, t } from "./core/i18n.js";
@@ -136,6 +138,7 @@ registerAuthCommands(program, getGlobals);
 registerKeyCommands(program, getGlobals);
 registerEndpointCommands(program, getGlobals);
 registerModelCommands(program, getGlobals);
+registerToolCatalogCommands(program, getGlobals);
 
 registerChatCommands(program, getGlobals);
 registerGenCommands(program, getGlobals);
@@ -147,6 +150,7 @@ registerMonitorCommands(program, getGlobals);
 registerDoctorCommands(program, getGlobals);
 registerEnvCommands(program, getGlobals);
 registerConnectCommands(program);
+registerToolCommands(program, getGlobals);
 registerEquipCommands(program, getGlobals);
 
 // 全局凭证/环境选项默认只在子命令之前生效；给每个叶子命令也补一份，让它们出现在

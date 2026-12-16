@@ -52,9 +52,11 @@ thcli auth login --browser no
 |---|---|
 | `auth` | Log in, log out, enter permanent keys manually, check login status |
 | `models` | Model catalog: list, details, side-by-side comparison |
+| `tools` | Media tool catalog: list, details, prices, search, compare, free quota, and activation |
 | `endpoint` | Inference endpoints: list, details, reconfiguration, deletion |
 | `deploy` | Create an inference endpoint for a model |
 | `+chat` | Chat with a model; supports multi-image / video understanding |
+| `+tool` | Media processing: image super-resolution/cutout/outpaint/erase, video transcode/enhance/erase/dubbing, audio denoise/separate |
 | `+gen` | Image / video / 3D / audio generation (submit, poll, download; billed by usage) |
 | `chat-config` | Manage the API key used for conversations locally |
 | `key` | API keys: create, update, list, enable/disable, reveal |
@@ -73,6 +75,18 @@ thcli auth login --browser no
 thcli --help
 thcli plan --help
 thcli plan key create --help
+```
+
+## Media Processing Tools
+
+Use `tools` to browse the media tool catalog and `+tool` to submit and query image, video, or audio processing tasks. See [docs/media-tools.en.md](./docs/media-tools.en.md) for the full guide and parameters:
+
+```shell
+thcli tools list                                                        # browse the tool catalog
+thcli tools get --id image-cutout                                       # show specs and pricing
+thcli +tool image-cutout https://example.com/a.png --version 1.0-flash   # async by default: returns task_id
+thcli +tool task image-cutout <task_id>                                 # query the task
+thcli +tool image-erase-1.0 https://example.com/a.png --prompt "erase the text in the corner" --wait
 ```
 
 ## Global Options

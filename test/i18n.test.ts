@@ -207,6 +207,17 @@ describe("错误码释义完整性", () => {
     }
   });
 
+  it("额度不足修复区分工具与接入点，并使用正确的后付费选项", () => {
+    for (const messages of [ZH, EN]) {
+      for (const code of ["401007", "401008"]) {
+        const fix = messages[`errcode.${code}.fix`] as string;
+        assert.ok(fix.includes("thcli tools activate <tool_id>"));
+        assert.ok(fix.includes("thcli endpoint postpaid on --endpoint <EndpointId>"));
+        assert.doesNotMatch(fix, /postpaid on --id\b/);
+      }
+    }
+  });
+
   it("管控面与数据面码无重叠，合起来即全集", () => {
     const overlap = CLOUD_CODES.filter((c) => GATEWAY_CODES.includes(c));
     assert.deepEqual(overlap, [], `码在两组里重复出现：${overlap.join(", ")}`);

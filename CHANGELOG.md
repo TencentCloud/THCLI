@@ -7,6 +7,14 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.0.4]
+
+### 新增
+
+- **媒体处理工具**：新增 `+tool` 命令组，对图片 / 视频 / 音频做 AI 处理（图片超分/抠图/扩图/擦除，视频转码/大模型增强/插帧/色彩增强/擦除/隐私打码/翻译配音，音频降噪/人声分离）。**默认异步**（提交后立即返回 `task_id` 与 `request_id`，任务耗时可能很长）；加 `--wait` 则同步轮询到终态并打印结果；`+tool task <tool_id> <task_id>` 查询任务。
+- **工具目录**：新增 `tools` 命令组，对齐 `models` 的 `list`、`get`、`pricing`、`search`、`compare`、`free` 和 `activate`。默认只查工具，无需 `--type Tool`；提交任务和查看调用参数仍使用 `+tool`。
+- 详见 [docs/media-tools.md](./docs/media-tools.md)。
+
 ## [1.0.3] - 2026-12-01
 
 ### 生成
