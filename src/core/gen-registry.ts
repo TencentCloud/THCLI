@@ -70,6 +70,8 @@ export interface ParamField {
   models?: string[];
   /** 仅当所在对象（或其祖先对象）中 field 的值等于 values 之一时该字段适用（如 hy-image v3.5 content[].is_generate 仅 role=tool） */
   appliesWhen?: { field: string; values: Array<string | number | boolean> };
+  /** choices 中只服务受限模型的取值：校验照常放行，展示时隐藏（如 content[].type 的 draft_task） */
+  restrictedChoices?: readonly (string | number)[];
 }
 
 /** 字段值里的本地文件编码规则 */
@@ -141,6 +143,12 @@ export interface FamilySpec {
   requestNote?: ParamText;
   /** 模型厂商：按其错误格式与错误码表解析失败原因（《厂商错误码说明》）；平台自研模型不填 */
   vendor?: VendorId;
+  /**
+   * 族内需平台侧按账号开通才能调用的模型（models 的子集）。
+   * 只影响「展示」——清单 / 帮助 / 报错不主动列出它们；校验仍按全量 models，
+   * 显式 --model 指定照常提交。见 RESTRICTED_MODELS 与 visibleModels。
+   */
+  restricted?: string[];
   /** 请求体最终合并后（含 --param/--body）、校验前的规整：把输入别名归一到上游字段名（如白模的 image_url → url） */
   normalizeBody?(body: Obj): void;
   /** 请求体最终合并后（含 --param/--body）的族级校验；返回错误文案 */
@@ -1575,8 +1583,8 @@ const MINIMAX_V1: FamilySpec = {
 
 /** content 数组字段（MiniMax H3 / WAND 生视频） */
 const URL_OBJ = (desc: ParamText) => F("", "object", desc, { fields: [F("url", "string", T("地址", "URL"))] });
-const CONTENT_FIELDS = (types: string[], roles: string[], media: Array<"image_url" | "video_url" | "audio_url">): ParamField[] => [
-  F("type", "string", T("素材类型", "Block type"), { required: true, choices: types }),
+const CONTENT_FIELDS = (types: string[], roles: string[], media: Array<"image_url" | "video_url" | "audio_url">, restrictedTypes?: string[]): ParamField[] => [
+  F("type", "string", T("素材类型", "Block type"), { required: true, choices: types, ...(restrictedTypes ? { restrictedChoices: restrictedTypes } : {}) }),
   F("text", "string", T("文本（type=text）", "Text (type=text)")),
   ...media.map((k) => ({ ...URL_OBJ(T(`${k}（type=${k}）`, `${k} (type=${k})`)), key: k })),
   F("role", "string", T("素材用途", "Material role"), { choices: roles }),
@@ -1822,11 +1830,13 @@ const WAND_VIDEO: FamilySpec = {
   maxPromptChars: WAND_TEXT_MAX,
   kind: "video",
   models: [WAND_VEGA_LITE, ...WAND_VEGA_PRO_SERIES],
+  // Pro 系列 / 1.5 Flash 需平台侧开白：只在显式指定时可用，不列入清单与帮助
+  restricted: WAND_VEGA_PRO_SERIES,
   sync: false,
   params: [
     A("content", T(
-      "多模态输入（至少 1 个元素；1.0-lite 须至少 1 个 text 块，Pro 系列 / 1.5 Flash 的 text 非必需、可只传素材；type=draft_task 传样片任务 ID 生成正片（仅 1.5 Pro）。图片与音频可传本地文件，自动内联为 data URL（音频须 2~15 秒）；视频素材仅公网 URL）",
-      "Multimodal input (at least one element; 1.0-lite requires at least one text block, while the Pro series / 1.5 Flash do not require text and accept materials alone; type=draft_task references a draft task ID to render the final video (1.5 Pro only). Images and audio may be local files, inlined as data URLs (audio 2-15 s); video materials public URL only)",
+      "多模态输入（至少 1 个元素；1.0-lite 须至少 1 个 text 块。图片与音频可传本地文件，自动内联为 data URL（音频须 2~15 秒）；视频素材仅公网 URL）",
+      "Multimodal input (at least one element; 1.0-lite requires at least one text block. Images and audio may be local files, inlined as data URLs (audio 2-15 s); video materials public URL only)",
     ), {
       required: true,
       // 上游行为：image_url / audio_url 支持 data URL 内联（音频须 2000~15000 ms，否则 InvalidParameter）；
@@ -1841,23 +1851,25 @@ const WAND_VIDEO: FamilySpec = {
           ["text", "image_url", "video_url", "audio_url", "draft_task"],
           ["first_frame", "last_frame", "reference_image", "reference_video", "reference_audio"],
           ["image_url", "video_url", "audio_url"],
+          ["draft_task"],
         ),
-        F("draft_task", "object", T("正片引用的样片（type=draft_task，仅 1.5 Pro）", "Draft reference (type=draft_task, 1.5 Pro only)"), {
+        F("draft_task", "object", T("正片引用的样片（type=draft_task）", "Draft reference (type=draft_task)"), {
+          models: [WAND_VEGA_1_5_PRO],
           fields: [F("id", "string", T("样片任务 ID", "Draft task ID"))],
         }),
       ],
     }),
-    S("resolution", T("清晰度（Pro 系列 / 1.5 Flash：480P / 720P（默认）/ 1080P / 2K / 4K；1.0-lite：768P / 1080P / 2K / 4K）", "Resolution (Pro series / 1.5 Flash: 480P / 720P (default) / 1080P / 2K / 4K; 1.0-lite: 768P / 1080P / 2K / 4K)"), {
+    S("resolution", T("清晰度（取值随模型而定；1.0-lite：768P / 1080P / 2K / 4K）", "Resolution (allowed values depend on the model; 1.0-lite: 768P / 1080P / 2K / 4K)"), {
       choices: ["480P", "720P", "768P", "1080P", "2K", "4K"],
     }),
     S("ratio", T("宽高比（默认 adaptive，由模型或素材决定）", "Aspect ratio (default adaptive: decided by the model or input)"), {
       choices: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"],
     }),
-    N("duration", T("时长秒，默认 5：1.0 Pro / Pro Fast / Pro Mini 4~15；1.5 Pro / 1.5 Flash 4~30；-1 由模型决定（1.0-lite 4~15）", "Duration sec, default 5: 1.0 Pro / Pro Fast / Pro Mini 4-15; 1.5 Pro / 1.5 Flash 4-30; -1 lets the model decide (1.0-lite 4-15)")),
+    N("duration", T("时长秒（默认 5；1.0-lite 4~15）", "Duration sec (default 5; 1.0-lite 4-15)")),
     O("options", T("高级扩展参数", "Advanced options"), [
       F("return_last_frame", "boolean", T("同时返回尾帧图片（默认 false）", "Also return the last frame (default false)")),
-      F("draft", "boolean", T("样片模式：低成本生成 480P 样片（仅 1.5 Pro；须显式 resolution=480P；正片用 type=draft_task 提交）", "Draft mode: low-cost 480P preview (1.5 Pro only; requires explicit resolution=480P; submit the final video with type=draft_task)"), { models: [WAND_VEGA_1_5_PRO] }),
-      F("omni_reference_task_type", "string", T("全能参考任务类型（仅 1.5 Pro / 1.5 Flash；正片不可传）：auto 自动判定 / reference 参考生 / edit 视频编辑（ratio 须 adaptive 或不传、duration 须 -1）/ extend 视频延长", "Omni-reference task type (1.5 Pro / 1.5 Flash only; not for the final video): auto / reference / edit (ratio adaptive or omitted, duration -1) / extend"), { models: WAND_VEGA_1_5_SERIES, choices: ["auto", "reference", "edit", "extend"] }),
+      F("draft", "boolean", T("样片模式：低成本生成 480P 样片（须显式 resolution=480P；正片用 type=draft_task 提交）", "Draft mode: low-cost 480P preview (requires explicit resolution=480P; submit the final video with type=draft_task)"), { models: [WAND_VEGA_1_5_PRO] }),
+      F("omni_reference_task_type", "string", T("全能参考任务类型（正片不可传）：auto 自动判定 / reference 参考生 / edit 视频编辑（ratio 须 adaptive 或不传、duration 须 -1）/ extend 视频延长", "Omni-reference task type (not for the final video): auto / reference / edit (ratio adaptive or omitted, duration -1) / extend"), { models: WAND_VEGA_1_5_SERIES, choices: ["auto", "reference", "edit", "extend"] }),
       F("asset_group_id", "string", T("素材分组 ID（≤64 字节）：请求中的参考图片自动上传并归档到该组", "Asset group ID (<=64 bytes): reference images in the request are uploaded and archived into this group"), { models: WAND_VEGA_PRO_SERIES }),
       F("audio_mode", "string", T("音频生成开关：auto（默认，由模型决定）/ enable / disable（成片不带音轨）", "Audio generation: auto (default, decided by the model) / enable / disable (no audio track)"), { models: WAND_VEGA_PRO_SERIES, choices: ["auto", "enable", "disable"] }),
       F("output_format", "string", T("成片文件格式：mp4（默认）/ mov", "Output container: mp4 (default) / mov"), { models: WAND_VEGA_PRO_SERIES, choices: ["mp4", "mov"] }),
@@ -2544,6 +2556,66 @@ export function familyOf(model: string): FamilySpec | undefined {
   return FAMILIES.find((f) => f.models.includes(model));
 }
 
+// ---------------------------------------------------------------- 受限（开白）模型的展示收敛
+/**
+ * 受限模型：平台侧按账号开白才能调用，**不在清单 / 帮助 / 报错里主动列出**——
+ * 未开白的用户看到也用不了，列出来只会引发「为什么报错」的咨询。
+ *
+ * 由各族在 FamilySpec.restricted 里自行声明（models 的子集），此处汇总。
+ * 只收敛「展示」，不收敛「可用性」：checkBody / apiSupportsModel 仍按全量 models 校验，
+ * 所以用户显式 `--model <受限模型>` 照常提交，由服务端按开白结果裁决。
+ *
+ * 需要看全（开白客户、内部排障）时加 `--all`，或设 THCLI_SHOW_ALL_MODELS=1。
+ */
+export const RESTRICTED_MODELS: ReadonlySet<string> = new Set(FAMILIES.flatMap((f) => f.restricted ?? []));
+
+/** 该模型是否为受限模型 */
+export function isRestrictedModel(model: string): boolean {
+  return RESTRICTED_MODELS.has(model);
+}
+
+/** 是否展示受限模型：命令行 --all 或环境变量 THCLI_SHOW_ALL_MODELS */
+export function showAllModels(explicit = false): boolean {
+  return explicit || Boolean(process.env["THCLI_SHOW_ALL_MODELS"]);
+}
+
+/**
+ * 展示用的模型清单。过滤后为空时回退全量——整个接口都是受限模型的情况应当在
+ * 接口层整体隐藏（尚未实现），而不是在这里显示一个空清单让用法行变成 `--model <>`。
+ */
+export function visibleModels(models: string[], showAll = false): string[] {
+  if (showAll) return models;
+  const open = models.filter((m) => !isRestrictedModel(m));
+  return open.length ? open : models;
+}
+
+/** 该字段是否只服务受限模型（models 限定且全部受限）——展示时隐藏 */
+function restrictedOnly(models: string[] | undefined): boolean {
+  return Boolean(models?.length) && models!.every((m) => isRestrictedModel(m));
+}
+
+/** 展示用的子字段：剔除只服务受限模型的字段（递归） */
+export function visibleFields(fields: ParamField[] | undefined, showAll = false): ParamField[] | undefined {
+  if (!fields || showAll) return fields;
+  return fields
+    .filter((f) => !restrictedOnly(f.models))
+    .map((f) => {
+      const next = f.fields ? { ...f, fields: visibleFields(f.fields, showAll) } : { ...f };
+      if (f.restrictedChoices?.length && f.choices) {
+        next.choices = f.choices.filter((c) => !f.restrictedChoices!.includes(c));
+      }
+      return next;
+    });
+}
+
+/** 展示用的接口参数：剔除只服务受限模型的字段，并递归收敛子字段 */
+export function visibleParams(params: ParamSpec[], showAll = false): ParamSpec[] {
+  if (showAll) return params;
+  return params
+    .filter((p) => !restrictedOnly(p.models))
+    .map((p) => (p.fields ? { ...p, fields: visibleFields(p.fields, showAll) } : p));
+}
+
 // ---------------------------------------------------------------- 参数解析与校验
 
 /** 校验单个子字段：类型 / 枚举 / 范围，返回错误文案 */
@@ -2648,7 +2720,7 @@ export function paramFlagSyntax(p: ParamSpec): string {
  * 字段名撞上时在注册表里显式改 flag（如 minimax 生图的 area → --image-area），由注册表测试守住。
  */
 export const RESERVED_FLAGS = new Set([
-  "param", "body", "dry-run", "no-wait", "output", "timeout", "interval", "retry", "api-key", "alias", "area", "verbose", "model", "help",
+  "param", "body", "dry-run", "no-wait", "output", "timeout", "interval", "retry", "api-key", "alias", "area", "verbose", "model", "help", "all",
   "profile", "site", "region", "secret-id", "secret-key", "lang", "json", "version",
 ]);
 
@@ -2670,11 +2742,12 @@ function shapeOf(fields: ParamField[] | undefined): string {
 }
 
 /** 参数用法行：--images '["…","…"]' / --settings '{"aspect_ratio":…}' / --style <general|anime> */
-export function paramUsage(p: ParamSpec): string {
+export function paramUsage(p: ParamSpec, showAll = false): string {
+  const fields = visibleFields(p.fields, showAll);
   if (p.kind === "array") {
-    return p.fields?.length ? `--${p.flag} '[{${shapeOf(p.fields)}}]'` : `--${p.flag} '["…","…"]'`;
+    return fields?.length ? `--${p.flag} '[{${shapeOf(fields)}}]'` : `--${p.flag} '["…","…"]'`;
   }
-  if (p.kind === "object") return `--${p.flag} '{${shapeOf(p.fields)}}'`;
+  if (p.kind === "object") return `--${p.flag} '{${shapeOf(fields)}}'`;
   if (p.choices) return `--${p.flag} <${p.choices.join("|")}>`;
   if (p.valueType === "boolean") return `--${p.flag} <true|false>`;
   if (p.valueType === "number") return `--${p.flag} <number>`;
@@ -2700,13 +2773,14 @@ function fieldLines(fields: ParamField[], indent: string, zh: boolean): string[]
 }
 
 /** help 文本：说明 + 必填 / 适用模型 / 本地文件提示 + 子字段树 */
-export function paramHelpText(p: ParamSpec): string {
+export function paramHelpText(p: ParamSpec, showAll = false): string {
   const zh = lang() === "zh";
   const notes: string[] = [];
   if (p.required === true) notes.push(zh ? "必填" : "required");
   else if (Array.isArray(p.required)) notes.push(zh ? `${p.required.join(" / ")} 必填` : `required for ${p.required.join(" / ")}`);
   if (p.default !== undefined && typeof p.default !== "function") notes.push(zh ? `默认 ${String(p.default)}` : `default ${String(p.default)}`);
-  if (p.models) notes.push(zh ? `仅 ${p.models.join(" / ")}` : `${p.models.join(" / ")} only`);
+  const noteModels = showAll ? p.models : p.models?.filter((m) => !isRestrictedModel(m));
+  if (noteModels?.length) notes.push(zh ? `仅 ${noteModels.join(" / ")}` : `${noteModels.join(" / ")} only`);
   if (p.media) {
     const specs = Array.isArray(p.media) ? p.media : [p.media];
     const anyLocal = specs.some((m) => m.encoding !== "urlOnly");
@@ -2724,7 +2798,7 @@ export function paramHelpText(p: ParamSpec): string {
     const joined = notes.join(zh ? "；" : "; ");
     head = desc.endsWith(close) ? `${desc.slice(0, -1)}${zh ? "；" : "; "}${joined}${close}` : zh ? `${desc}（${joined}）` : `${desc} (${joined})`;
   }
-  return [head, ...fieldLines(p.fields ?? [], "  ", zh)].join("\n");
+  return [head, ...fieldLines(visibleFields(p.fields, showAll) ?? [], "  ", zh)].join("\n");
 }
 
 /**
@@ -2825,6 +2899,8 @@ export interface ApiRef {
   models: string[];
   /** 模型级差异说明（help 展示） */
   modelNote?: ParamText;
+  /** 受限（开白）模型的差异说明：只在 --all / THCLI_SHOW_ALL_MODELS 时展示 */
+  restrictedNote?: ParamText;
   /** 接口参数（请求体顶层字段；model 由 --model 统一传） */
   params: ParamSpec[];
   doc: string | string[];
@@ -2851,6 +2927,7 @@ interface ApiDecl {
   models?: string[];
   params?: ParamSpec[];
   modelNote?: ParamText;
+  restrictedNote?: ParamText;
   normalizeBody?(body: Obj): void;
   bodyNotice?(body: Obj): string | undefined;
   validateBody?(body: Obj): string | undefined;
@@ -2869,6 +2946,7 @@ const apiRefOf = (d: ApiDecl): ApiRef => {
     family: d.family,
     models: d.models ?? ep?.models ?? d.family.models,
     modelNote: d.modelNote,
+    restrictedNote: d.restrictedNote,
     params: d.params ?? ep?.params ?? d.family.params ?? [],
     doc: d.family.doc,
     requestNote: d.family.requestNote,
@@ -2939,7 +3017,7 @@ export const APIS: ApiRef[] = [
   apiRefOf({
     id: "wand/vega-videos/tasks",
     family: WAND_VIDEO,
-    modelNote: T(
+    restrictedNote: T(
       "模型差异：wand-vega-video-1.0-lite 须至少 1 个 text 块、提示词上限 8192、分辨率 768P 起；Pro 系列（1.0-pro / 1.0-pro-fast / 1.0-pro-mini / 1.5-pro）与 1.5-flash 的 text 非必需，提示词拼接上限 204800，分辨率 480P / 720P（默认）/ 1080P / 2K / 4K，duration 1.0 系 4~15、1.5 系 4~30（或 -1）；样片 / 正片（options.draft、type=draft_task）仅 1.5-pro；全能参考（options.omni_reference_task_type）仅 1.5-pro / 1.5-flash",
       "Model differences: wand-vega-video-1.0-lite requires at least one text block, prompt limit 8192, resolution from 768P; the Pro series (1.0-pro / 1.0-pro-fast / 1.0-pro-mini / 1.5-pro) and 1.5-flash do not require text, concatenated prompt limit 204800, resolution 480P / 720P (default) / 1080P / 2K / 4K, duration 4-15 for 1.0 and 4-30 (or -1) for 1.5; draft / final (options.draft, type=draft_task) is 1.5-pro only; omni reference (options.omni_reference_task_type) is 1.5-pro / 1.5-flash only",
     ),
@@ -2993,6 +3071,19 @@ export function apiSupportsModel(api: ApiRef, model: string): boolean {
 }
 
 /**
+ * 「该字段不适用于当前模型」的提示。字段只服务受限（开白）模型时不列模型 ID——
+ * 否则随手传一个字段就能把未公开的模型名探出来；开白用户加 --all / THCLI_SHOW_ALL_MODELS 可看到。
+ */
+function modelOnlyError(flag: string, models: string[], model: string): string {
+  // 含受限模型时收敛成「不适用于当前模型」；混合（公开 + 受限）的字段同样收敛，
+  // 否则列出的清单会半真半假，比不列更容易误导。
+  if (!showAllModels() && models.some((m) => isRestrictedModel(m))) {
+    return t("gen.check.modelOnlyRestricted", { flag, model });
+  }
+  return t("gen.check.modelOnly", { flag, models: models.join(" / "), model });
+}
+
+/**
  * 请求体合并后的统一校验：适用模型 → 必填 → 提示词长度 → 接口 / 族级规则。
  * 返回错误文案；通过返回 undefined。
  */
@@ -3002,14 +3093,14 @@ export function checkBody(api: ApiRef, body: Obj): string | undefined {
   const model = str(body["model"]) ?? "";
   for (const p of api.params) {
     if (has(body, p.path) && p.models && !p.models.includes(model)) {
-      return t("gen.check.modelOnly", { flag: p.flag, models: p.models.join(" / "), model });
+      return modelOnlyError(p.flag, p.models, model);
     }
     // object 参数的子字段级模型限定（如 settings.audio 仅 V3 / V2.6）
     const obj = body[p.path];
     if (p.kind === "object" && p.fields && obj && typeof obj === "object" && !Array.isArray(obj)) {
       for (const f of p.fields) {
         if (f.models && has(obj as Obj, f.key) && !f.models.includes(model)) {
-          return t("gen.check.modelOnly", { flag: `${p.flag}.${f.key}`, models: f.models.join(" / "), model });
+          return modelOnlyError(`${p.flag}.${f.key}`, f.models, model);
         }
       }
     }

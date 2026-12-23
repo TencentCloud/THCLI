@@ -19,6 +19,8 @@
 
 ### 变更
 
+- **受开白控制的模型不再出现在清单与帮助里**：`+gen apis`（含 `--json`）、`+gen <接口> --help`、以及「请用 `--model` 指定」「模型不在接口支持范围」这类报错只列公开模型；只服务这些模型的参数（如 `options.draft` / `omni_reference_task_type` / `asset_group_id` / `audio_mode` / `output_format`、`content[].type` 的 `draft_task`）同样默认隐藏，参数不适用时的报错也不再列出其模型 ID。
+  **不影响可用性**：显式 `--model <模型ID>` 照常提交与校验，能否调用由服务端按开通结果裁决。需要查看完整清单时加 `--all`，或设环境变量 `THCLI_SHOW_ALL_MODELS=1`。
 - `+gen wand/vega-videos/tasks` 现支持多个模型，调用须显式传 `--model`；原 1.0-lite 用户请加 `--model wand-vega-video-1.0-lite`。
 
 ## [1.0.4]

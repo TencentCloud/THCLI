@@ -36,6 +36,10 @@ import {
   paramText,
   paramUsage,
   type ParamSpec,
+  showAllModels,
+  visibleModels,
+  visibleParams,
+  isRestrictedModel,
   parseJsonSafe,
   parseParams,
   parseParamValue,
@@ -1162,6 +1166,20 @@ export function promptOf(body: Obj): string {
   return "";
 }
 
+/**
+ * 「模型清单」类报错的文案。接口含默认隐藏的受限（开白）模型时收敛成
+ * 「公开模型：…；需开通的模型请直接指定模型 ID」，不把受限清单列出来，也不暗示只剩这些。
+ */
+function modelListError(kind: "needModel" | "notInApi", api: ApiRef, model?: string): Error {
+  const showAll = showAllModels();
+  const hide = !showAll && api.models.some((m) => isRestrictedModel(m));
+  const models = visibleModels(api.models, showAll).join(" | ");
+  if (kind === "needModel") {
+    return new Error(t(hide ? "gen.needModelWithRestricted" : "gen.needModel", { api: api.id, models }));
+  }
+  return new Error(t(hide ? "gen.modelNotInApiWithRestricted" : "gen.modelNotInApi", { model: model ?? "", api: api.id, models }));
+}
+
 async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): Promise<void> {
   const api = requireApi(apiId);
   const family = api.family;
@@ -1172,10 +1190,10 @@ async function generate(apiId: string, opts: GenOptions, globals: GlobalArgs): P
   // model 以最终请求体为准：白名单校验、任务记录、轮询都用发出去的这个值
   const model = str(body["model"]);
   if (!model) {
-    throw new Error(t("gen.needModel", { api: apiId, models: api.models.join(" | ") }));
+    throw modelListError("needModel", api);
   }
   if (!apiSupportsModel(api, model)) {
-    throw new Error(t("gen.modelNotInApi", { model, api: apiId, models: api.models.join(" | ") }));
+    throw modelListError("notInApi", api, model);
   }
   // 适用模型 / 必填 / 长度 / 接口规则，都在合并后的最终请求体上校验
   // 提示取自规整前的请求体：规整丢掉了用户显式传入的字段时，要说明以哪一项为准
@@ -1309,7 +1327,7 @@ async function statusCommand(apiId: string, taskId: string, opts: StatusOptions,
     throw new Error(t("gen.status.needModel", { id: taskId }));
   }
   if (!apiSupportsModel(api, model)) {
-    throw new Error(t("gen.modelNotInApi", { model, api: apiId, models: api.models.join(" | ") }));
+    throw modelListError("notInApi", api, model);
   }
   const area = given.area ? opts.area : known?.area ?? opts.area;
   const alias = given.alias ? opts.alias : known?.alias ?? opts.alias;
@@ -1465,9 +1483,11 @@ function statusUsage(api: ApiRef): string {
 }
 
 /** --model 的说明行 */
-function modelLine(api: ApiRef): { usage: string; desc: string } {
+function modelLine(api: ApiRef, showAll = false): { usage: string; desc: string } {
+  const models = visibleModels(api.models, showAll);
   return {
-    usage: `--model <${api.models.join("|")}>`,
+    usage: `--model <${models.join("|")}>`,
+    // 必填与否按全量模型判断：受限模型被隐藏后也不能让用法行变成「可省略」
     desc: api.models.length === 1 ? t("gen.detail.modelOptional") : t("gen.detail.modelRequired"),
   };
 }
@@ -1494,24 +1514,25 @@ function runtimeFlags(api: ApiRef): string[] {
 }
 
 /** 单个接口的 JSON 说明（models <接口ID> --json） */
-function apiJson(api: ApiRef): Obj {
-  const model = modelLine(api);
+function apiJson(api: ApiRef, showAll = false): Obj {
+  const model = modelLine(api, showAll);
+  const note = showAll ? api.restrictedNote ?? api.modelNote : api.modelNote;
   return {
     Api: api.id,
     Path: api.path,
     Kind: api.kind,
-    Models: api.models,
+    Models: visibleModels(api.models, showAll),
     Sync: api.sync,
-    ModelNote: api.modelNote ? paramText(api.modelNote) : undefined,
+    ModelNote: note ? paramText(note) : undefined,
     Params: [
       { Flag: "--model", Field: "model", Kind: "value", Required: api.models.length > 1, Desc: model.desc },
-      ...api.params.map((p) => ({
+      ...visibleParams(api.params, showAll).map((p) => ({
         Flag: `--${p.flag}`,
         Field: p.path,
         Kind: p.kind,
         Required: p.required ?? false,
         Models: p.models,
-        Usage: paramUsage(p),
+        Usage: paramUsage(p, showAll),
         Desc: paramText(p.desc),
         Default: typeof p.default === "function" ? undefined : p.default,
         Media: p.media,
@@ -1527,10 +1548,11 @@ function docsOf(doc: string | string[]): string[] {
   return Array.isArray(doc) ? doc : [doc];
 }
 
-function apisCommand(opts: { api?: string }): void {
+function apisCommand(opts: { api?: string; all?: boolean }): void {
+  const showAll = showAllModels(opts.all);
   if (opts.api) {
     const api = requireApi(opts.api);
-    if (!emitJson(apiJson(api))) printApiBlock(api);
+    if (!emitJson(apiJson(api, showAll))) printApiBlock(api, showAll);
     return;
   }
   if (
@@ -1539,9 +1561,9 @@ function apisCommand(opts: { api?: string }): void {
         Api: e.id,
         Path: e.path,
         Kind: e.kind,
-        Models: e.models,
+        Models: visibleModels(e.models, showAll),
         Sync: e.sync,
-        Params: e.params.map((p) => `--${p.flag}`),
+        Params: visibleParams(e.params, showAll).map((p) => `--${p.flag}`),
         Doc: docsOf(e.doc),
       })),
     )
@@ -1550,7 +1572,7 @@ function apisCommand(opts: { api?: string }): void {
   }
   printTable(
     [t("gen.col.api"), t("gen.col.kind"), t("gen.col.models"), t("gen.col.mode"), t("gen.col.params")],
-    APIS.map((e) => [e.id, e.kind, e.models.join(","), e.sync ? t("gen.mode.sync") : t("gen.mode.async"), String(e.params.length + 1)]),
+    APIS.map((e) => [e.id, e.kind, visibleModels(e.models, showAll).join(","), e.sync ? t("gen.mode.sync") : t("gen.mode.async"), String(visibleParams(e.params, showAll).length + 1)]),
   );
   console.log("");
   console.log(t("gen.apis.detailHint"));
@@ -1583,28 +1605,31 @@ function withCommonOptions(cmd: Command, { omitOutput = false } = {}): Command {
 }
 
 /** 打印某个接口的用法与完整参数说明（<接口ID> --help 与 models <接口ID> 共用） */
-function printApiBlock(api: ApiRef): void {
+function printApiBlock(api: ApiRef, showAll = false): void {
   const lines: string[] = [];
+  const params = visibleParams(api.params, showAll);
   // 用法行：接口 ID + 必填字段（多模型接口含 --model），其余字段见下方参数清单
   const required = [
     ...(api.models.length > 1 ? ["--model <model>"] : []),
-    ...api.params.filter((p) => p.required === true).map((p) => paramUsage(p)),
+    ...params.filter((p) => p.required === true).map((p) => paramUsage(p, showAll)),
   ];
   lines.push(t("gen.help.apiUsage", { api: api.id, required: required.length ? `${required.join(" ")} ` : "" }));
   lines.push("");
   lines.push(`${api.id}:`);
   lines.push(`  ${t("gen.detail.path")} ${api.path}`);
-  lines.push(`  ${t("gen.col.models")} ${api.models.join(" | ")}`);
+  lines.push(`  ${t("gen.col.models")} ${visibleModels(api.models, showAll).join(" | ")}`);
   lines.push(`  ${t("gen.col.mode")} ${modeText(api)}`);
   if (!api.sync) lines.push(`  ${t("gen.detail.query")} ${statusUsage(api)}`);
   if (api.modelNote) lines.push(`  ${t("gen.detail.modelNote")} ${paramText(api.modelNote)}`);
+  // 受限（开白）模型的差异说明只在 --all / THCLI_SHOW_ALL_MODELS 下展示
+  if (showAll && api.restrictedNote) lines.push(`  ${t("gen.detail.modelNote")} ${paramText(api.restrictedNote)}`);
   lines.push(`  ${t("gen.detail.params")}`);
-  const model = modelLine(api);
+  const model = modelLine(api, showAll);
   lines.push(`    ${model.usage}`);
   lines.push(`      ${model.desc}`);
-  for (const p of api.params) {
-    lines.push(`    ${paramUsage(p)}`);
-    for (const line of paramHelpText(p).split("\n")) {
+  for (const p of params) {
+    lines.push(`    ${paramUsage(p, showAll)}`);
+    for (const line of paramHelpText(p, showAll).split("\n")) {
       lines.push(`      ${line}`);
     }
   }
@@ -1678,6 +1703,7 @@ export function registerGenCommands(program: Command, getGlobals: () => GlobalAr
       .helpOption(false)
       .argument("[api]", t("gen.arg.api"))
       .option("--help", t("gen.opt.help"))
+      .option("--all", t("gen.opt.allModels"))
       .option("--model <model>", t("gen.opt.model", { cmd: "thcli +gen apis" })),
   );
   // 接口字段：--<字段名>（下划线换连字符），只挂当前接口的；任意字段都可再用 --param / --body 覆盖
@@ -1690,12 +1716,12 @@ export function registerGenCommands(program: Command, getGlobals: () => GlobalAr
       cmd.option(paramFlagSyntax(p), paramText(p.desc));
     }
   }
-  cmd.action(async (api: string | undefined, opts: GenOptions & { help?: boolean }) => {
+  cmd.action(async (api: string | undefined, opts: GenOptions & { help?: boolean; all?: boolean }) => {
     if (opts.help) {
       // 带接口：只输出该接口的用法与参数；不带接口（或接口未知）才输出 +gen 总体用法
       const ep = api ? apiOf(api) : undefined;
       if (ep) {
-        printApiBlock(ep);
+        printApiBlock(ep, showAllModels(opts.all));
         return;
       }
       if (api) console.error(t("gen.unknownApi", { api, cmd: "thcli +gen apis" }));
@@ -1752,7 +1778,8 @@ export function registerGenCommands(program: Command, getGlobals: () => GlobalAr
     .helpOption(true)
     .description(t("gen.apis.desc"))
     .argument("[api]", t("gen.apis.arg.api"))
-    .action((api: string | undefined) => apisCommand({ api }));
+    .option("--all", t("gen.opt.allModels"))
+    .action((api: string | undefined, opts: { all?: boolean }) => apisCommand({ api, all: opts.all }));
 
   const resource = gen.command("resource").helpOption(true).description(t("gen.resource.desc"));
   for (const [name, res] of Object.entries(KLING_RESOURCES)) {

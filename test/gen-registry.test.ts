@@ -28,6 +28,9 @@ import {
   parseParamValue,
   parseResponse,
   RESERVED_FLAGS,
+  isRestrictedModel,
+  visibleModels,
+  visibleParams,
 } from "../src/core/gen-registry.js";
 
 // 校验文案走 locales：本文件按英文断言（node --test 每个文件独立进程，不影响其他文件）；中文另有专门用例
@@ -498,8 +501,8 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(W, { model: P15, content: text, resolution: "480P", options: { draft: true } });
     bad(W, { model: P15, content: text, options: { draft: true } }, /requires an explicit resolution=480P/);
     bad(W, { model: P15, content: text, resolution: "1080P", options: { draft: true } }, /requires an explicit resolution=480P/);
-    bad(W, { model: P10, content: text, resolution: "480P", options: { draft: true } }, /--options\.draft is only supported by wand-vega-video-1\.5-pro/);
-    bad(W, { model: "wand-vega-video-1.5-flash", content: text, resolution: "480P", options: { draft: true } }, /--options\.draft is only supported by wand-vega-video-1\.5-pro/);
+    bad(W, { model: P10, content: text, resolution: "480P", options: { draft: true } }, /--options\.draft does not apply to the current model/);
+    bad(W, { model: "wand-vega-video-1.5-flash", content: text, resolution: "480P", options: { draft: true } }, /--options\.draft does not apply to the current model/);
     // 正片：只传 draft_task 元素，resolution 须显式 1080P / 4K
     const fin = (id: string) => [{ type: "draft_task", draft_task: { id } }];
     ok(W, { model: P15, content: fin("d-1"), resolution: "1080P" });
@@ -535,7 +538,7 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     bad(W, { model: P15, content: t("延"), options: { omni_reference_task_type: "extend" } }, /extend requires at least one role=reference_video/);
     bad(W, { model: P15, content: [...t("延"), vid], ratio: "16:9", options: { omni_reference_task_type: "extend" } }, /extend requires ratio to be adaptive or omitted/);
     // 1.0 系列不支持；枚举校验
-    bad(W, { model: P10, content: t("参考"), options: { omni_reference_task_type: "reference" } }, /--options\.omni_reference_task_type is only supported by/);
+    bad(W, { model: P10, content: t("参考"), options: { omni_reference_task_type: "reference" } }, /--options\.omni_reference_task_type does not apply to the current model/);
     bad(W, { model: P15, content: t("参考"), options: { omni_reference_task_type: "foo" } }, /options\.omni_reference_task_type must be one of: auto, reference, edit, extend/);
   });
 
@@ -552,8 +555,8 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     bad(W, { model: "wand-vega-video-1.5-pro", content: text, options: { draft: "yes" } }, /options\.draft must be true or false/);
     // 1.0-lite 不支持新扩展字段
     const lite = { model: "wand-vega-video-1.0-lite", content: text };
-    bad(W, { ...lite, options: { output_format: "mp4" } }, /--options\.output_format is only supported by/);
-    bad(W, { ...lite, options: { asset_group_id: "g" } }, /--options\.asset_group_id is only supported by/);
+    bad(W, { ...lite, options: { output_format: "mp4" } }, /--options\.output_format does not apply to the current model/);
+    bad(W, { ...lite, options: { asset_group_id: "g" } }, /--options\.asset_group_id does not apply to the current model/);
     ok(W, { ...lite, options: { return_last_frame: true } });
   });
 
@@ -1376,3 +1379,71 @@ describe("模型族的厂商标注", () => {
   });
 });
 
+describe("受限（开白）模型的展示收敛", () => {
+  const W = "wand/vega-videos/tasks";
+  const api = ep(W);
+  const RESTRICTED = ["wand-vega-video-1.0-pro", "wand-vega-video-1.5-pro", "wand-vega-video-1.0-pro-fast", "wand-vega-video-1.0-pro-mini", "wand-vega-video-1.5-flash"];
+
+  it("受限模型集合与可见模型：默认只剩公开模型，--all 全量", () => {
+    for (const m of RESTRICTED) assert.ok(isRestrictedModel(m), m);
+    assert.ok(!isRestrictedModel("wand-vega-video-1.0-lite"));
+    assert.deepEqual(visibleModels(api.models), ["wand-vega-video-1.0-lite"]);
+    assert.deepEqual(visibleModels(api.models, true), api.models);
+    // 其它接口不受影响
+    assert.deepEqual(visibleModels(ep("wand/minimax-video-v2/generation").models), ep("wand/minimax-video-v2/generation").models);
+  });
+
+  it("可见性只影响展示，不影响可用性：受限模型仍在 models 内、校验照常通过", () => {
+    for (const m of RESTRICTED) assert.ok(apiSupportsModel(api, m), m);
+    assert.equal(checkBody(api, { model: "wand-vega-video-1.5-pro", content: [{ type: "text", text: "猫" }], resolution: "480P", options: { draft: true } }), undefined);
+  });
+
+  it("只服务受限模型的字段默认隐藏，--all 可见", () => {
+    const optionFields = (showAll: boolean) => visibleParams(api.params, showAll).find((p) => p.path === "options")!.fields!.map((f) => f.key);
+    assert.deepEqual(optionFields(false), ["return_last_frame"]);
+    assert.deepEqual(optionFields(true), ["return_last_frame", "draft", "omni_reference_task_type", "asset_group_id", "audio_mode", "output_format"]);
+    // content[].type 的 draft_task 取值默认不展示，但校验仍放行
+    const typeChoices = (showAll: boolean) => visibleParams(api.params, showAll).find((p) => p.path === "content")!.fields!.find((f) => f.key === "type")!.choices;
+    assert.ok(!typeChoices(false)!.includes("draft_task"));
+    assert.ok(typeChoices(true)!.includes("draft_task"));
+    // 子字段 draft_task 本身同样按 models 限定隐藏
+    const contentFields = (showAll: boolean) => visibleParams(api.params, showAll).find((p) => p.path === "content")!.fields!.map((f) => f.key);
+    assert.ok(!contentFields(false).includes("draft_task"));
+    assert.ok(contentFields(true).includes("draft_task"));
+  });
+
+  it("受限模型的差异说明放在 restrictedNote（默认不展示），用法行与帮助文本随之收敛", () => {
+    assert.ok(api.restrictedNote, "vega 接口应有 restrictedNote");
+    assert.equal(api.modelNote, undefined, "公开展示不带受限模型清单");
+    assert.ok(!paramUsage(api.params.find((p) => p.path === "options")!).includes("draft"));
+    assert.ok(paramUsage(api.params.find((p) => p.path === "options")!, true).includes("draft"));
+    const help = paramHelpText(api.params.find((p) => p.path === "content")!);
+    for (const m of RESTRICTED) assert.ok(!help.includes(m), `帮助文本不应出现 ${m}`);
+  });
+
+  it("参数不适用时的报错不泄露受限模型 ID（其它族仍列出模型）", () => {
+    assert.match(
+      checkBody(api, { model: "wand-vega-video-1.0-lite", content: [{ type: "text", text: "猫" }], options: { audio_mode: "auto" } }) ?? "",
+      /does not apply to the current model/,
+    );
+    assert.match(
+      checkBody(ep("api/3d/submit"), { model: "hy-3d-express", prompt: "p", face_count: 10000 }) ?? "",
+      /only supported by hy-3d-3\.0 \/ hy-3d-3\.1/,
+    );
+  });
+});
+
+describe("受限模型标记由各族声明（FamilySpec.restricted）", () => {
+  it("受限模型是族内 models 的子集，且汇总进 RESTRICTED_MODELS", () => {
+    for (const f of FAMILIES) {
+      for (const m of f.restricted ?? []) {
+        assert.ok(f.models.includes(m), `${f.id}：restricted 里的 ${m} 不在 models 内`);
+        assert.ok(isRestrictedModel(m), `${f.id}：${m} 应进 RESTRICTED_MODELS`);
+      }
+    }
+    const vega = FAMILIES.find((f) => f.id === "wand-video")!;
+    assert.deepEqual(vega.restricted, ["wand-vega-video-1.0-pro", "wand-vega-video-1.5-pro", "wand-vega-video-1.0-pro-fast", "wand-vega-video-1.0-pro-mini", "wand-vega-video-1.5-flash"]);
+    // 1.0-lite 不在受限清单里，且仍是可用模型
+    assert.ok(vega.models.includes("wand-vega-video-1.0-lite") && !(vega.restricted ?? []).includes("wand-vega-video-1.0-lite"));
+  });
+});

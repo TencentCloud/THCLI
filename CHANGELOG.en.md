@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Allow-list models are no longer listed in catalogs or help**: `+gen apis` (including `--json`), `+gen <api> --help`, and errors such as "specify with --model" / "model not supported by this API" only list openly available models; parameters that serve only those models (`options.draft`, `omni_reference_task_type`, `asset_group_id`, `audio_mode`, `output_format`, and the `draft_task` value of `content[].type`) are hidden by default, and "parameter does not apply" errors no longer reveal their model IDs.
+  **Availability is unchanged**: an explicit `--model <id>` is still submitted and validated as before, and the gateway decides based on the account's entitlement. Add `--all`, or set `THCLI_SHOW_ALL_MODELS=1`, to see the full list.
 - `+gen wand/vega-videos/tasks` now supports multiple models and requires an explicit `--model`; existing 1.0-lite users should add `--model wand-vega-video-1.0-lite`.
 
 ## [1.0.4]
