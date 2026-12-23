@@ -86,6 +86,22 @@ describe("时间", () => {
     assert.throws(() => assertRfc3339("2026-10-03T12:00:00", "--from"));
   });
 
+  it("assertRfc3339 不接受会自动滚动到下个月或下一天的时间", () => {
+    for (const value of [
+      "2025-02-29T12:00:00Z",
+      "2024-02-30T00:30:00+08:00",
+      "2026-04-31T23:00:00-05:00",
+      "2026-12-31T24:00:00Z",
+    ]) {
+      assert.throws(() => assertRfc3339(value, "--to"), /--to/);
+    }
+  });
+
+  it("assertRfc3339 按输入的日历日期校验，不受换算到 UTC 后跨日影响", () => {
+    assert.doesNotThrow(() => assertRfc3339("2024-02-29T00:15:00.123+08:00", "--from"));
+    assert.doesNotThrow(() => assertRfc3339("2026-12-31T23:59:59-05:00", "--to"));
+  });
+
   it("toOffsetIso 转成带偏移的 ISO8601，非法值报错", () => {
     // 监控接口收带偏移的写法，与管控面那套 Z 结尾的 UTC 不通用
     assert.match(toOffsetIso("2026-10-03T12:00:00Z"), /^2026-10-03T\d{2}:\d{2}:00[+-]\d{2}:\d{2}$/);

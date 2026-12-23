@@ -17,7 +17,14 @@ const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})
  */
 export function assertRfc3339(value: string | undefined, optName: string): void {
   if (value === undefined) return;
-  if (!RFC3339.test(value) || Number.isNaN(new Date(value).getTime())) {
+  // Date 会把 2 月 30 日、24:00 等自动进位。单独核对原始年月日和时分秒，
+  // 避免合法的时区偏移使 UTC 日期跨日而被误判。
+  const wallTime = value.slice(0, 19);
+  if (
+    !RFC3339.test(value) ||
+    Number.isNaN(Date.parse(value)) ||
+    new Date(`${wallTime}Z`).toISOString().slice(0, 19) !== wallTime
+  ) {
     throw new Error(t("time.needRfc3339", { opt: optName, value }));
   }
 }
