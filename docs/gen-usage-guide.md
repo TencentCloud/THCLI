@@ -165,10 +165,23 @@ thcli +gen wand/minimax-video-v2/generation \
   --content '[{"type":"text","text":"海浪拍打礁石，慢镜头"}]' \
   --resolution 2K --duration 8 --ratio 16:9
 
-# WAND 视频：本地图片/音频自动编码为 data URL（1.0.3 起，音频须 2~15 秒）；视频素材仅公网 URL（上游明确拒绝内联 base64）。1.0.2 及之前版本需先转公网 URL
+# WAND 视频（1.0-lite）：本地图片/音频自动编码为 data URL（1.0.3 起，音频须 2~15 秒）；视频素材仅公网 URL（上游明确拒绝内联 base64）。1.0.2 及之前版本需先转公网 URL
 thcli +gen wand/vega-videos/tasks \
   --model wand-vega-video-1.0-lite \
   --content '[{"type":"text","text":"猫伸懒腰"},{"type":"image_url","image_url":{"url":"./cat.jpg"},"role":"first_frame"}]'
+
+# WAND 视频（Pro 系列 / 1.5 Flash）：text 非必需；1.5 Pro 样片（480P）→ 正片（draft_task）；1.5 Pro / 1.5 Flash 支持全能参考（edit 须 ratio=adaptive、duration=-1）
+thcli +gen wand/vega-videos/tasks \
+  --model wand-vega-video-1.5-pro \
+  --content '[{"type":"text","text":"橘猫在窗台上伸懒腰"}]' \
+  --resolution 480P --options '{"draft":true}'
+thcli +gen wand/vega-videos/tasks \
+  --model wand-vega-video-1.5-pro \
+  --content '[{"type":"draft_task","draft_task":{"id":"<样片任务 ID>"}}]' --resolution 1080P
+thcli +gen wand/vega-videos/tasks \
+  --model wand-vega-video-1.5-flash \
+  --content '[{"type":"text","text":"将视频背景替换为黄昏海滩"},{"type":"video_url","video_url":{"url":"https://example.com/source.mp4"},"role":"reference_video"}]' \
+  --ratio adaptive --duration -1 --options '{"omni_reference_task_type":"edit"}'
 
 # WAND 白模视频（previs）：pro / flash 产出视频 + Blender 工程 + 预演描述，lite 仅视频；素材仅公网 URL
 thcli +gen wand/videos/previs \

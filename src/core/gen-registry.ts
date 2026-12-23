@@ -1693,15 +1693,141 @@ const MINIMAX_V2: FamilySpec = {
 
 const WAND_TEXT_MAX = 8192;
 
+// WAND 生视频（vega-videos）两套口径：1.0-lite 沿用原有校验；Pro 系列 / 1.5 Flash 按接入指引
+const WAND_VEGA_LITE = "wand-vega-video-1.0-lite";
+const WAND_VEGA_1_0_SERIES = ["wand-vega-video-1.0-pro", "wand-vega-video-1.0-pro-fast", "wand-vega-video-1.0-pro-mini"];
+const WAND_VEGA_1_5_PRO = "wand-vega-video-1.5-pro";
+const WAND_VEGA_1_5_FLASH = "wand-vega-video-1.5-flash";
+const WAND_VEGA_1_5_SERIES = [WAND_VEGA_1_5_PRO, WAND_VEGA_1_5_FLASH];
+/** Pro 系列 + 1.5 Flash（接入指引的 5 个模型，顺序同指引） */
+const WAND_VEGA_PRO_SERIES = ["wand-vega-video-1.0-pro", WAND_VEGA_1_5_PRO, "wand-vega-video-1.0-pro-fast", "wand-vega-video-1.0-pro-mini", WAND_VEGA_1_5_FLASH];
+const WAND_VEGA_RESOLUTIONS = ["480P", "720P", "1080P", "2K", "4K"];
+const WAND_VEGA_LITE_RESOLUTIONS = ["768P", "1080P", "2K", "4K"];
+/** content 内多个 text 元素按数组顺序拼接后的长度上限（Pro 系列 / 1.5 Flash） */
+const WAND_VEGA_TEXT_MAX = 204_800;
+const WAND_VEGA_DURATION: Record<string, { min: number; max: number }> = {
+  "wand-vega-video-1.0-pro": { min: 4, max: 15 },
+  "wand-vega-video-1.0-pro-fast": { min: 4, max: 15 },
+  "wand-vega-video-1.0-pro-mini": { min: 4, max: 15 },
+  [WAND_VEGA_1_5_PRO]: { min: 4, max: 30 },
+  [WAND_VEGA_1_5_FLASH]: { min: 4, max: 30 },
+};
+const WAND_VEGA_OMNI_TYPES = ["auto", "reference", "edit", "extend"];
+const WAND_VEGA_AUDIO_MODES = ["auto", "enable", "disable"];
+const WAND_VEGA_OUTPUT_FORMATS = ["mp4", "mov"];
+const WAND_VEGA_CONTENT_TYPES = ["text", "image_url", "video_url", "audio_url", "draft_task"];
+
+/** Pro 系列 / 1.5 Flash 的请求体校验（接入指引）；1.0-lite 走原有 contentBlocksError 路径 */
+function wandVegaBodyError(model: string, body: Obj): string | undefined {
+  const resolution = body["resolution"];
+  if (resolution !== undefined && (typeof resolution !== "string" || !WAND_VEGA_RESOLUTIONS.includes(resolution))) {
+    return t("gen.rule.vega.badResolution", { model, choices: WAND_VEGA_RESOLUTIONS.join(" / ") });
+  }
+  const duration = body["duration"];
+  const range = WAND_VEGA_DURATION[model]!;
+  if (duration !== undefined && (typeof duration !== "number" || !Number.isInteger(duration) || (duration !== -1 && (duration < range.min || duration > range.max)))) {
+    return t("gen.rule.vega.badDuration", { model, min: range.min, max: range.max });
+  }
+  const rawOpts = body["options"];
+  if (rawOpts !== undefined && (rawOpts === null || typeof rawOpts !== "object" || Array.isArray(rawOpts))) {
+    return t("gen.check.notObject", { label: "--options" });
+  }
+  const opts = (rawOpts ?? {}) as Obj;
+  for (const [key, allowed] of [
+    ["output_format", WAND_VEGA_OUTPUT_FORMATS],
+    ["audio_mode", WAND_VEGA_AUDIO_MODES],
+    ["omni_reference_task_type", WAND_VEGA_OMNI_TYPES],
+  ] as Array<[string, string[]]>) {
+    const v = opts[key];
+    if (v !== undefined && (typeof v !== "string" || !allowed.includes(v))) {
+      return t("gen.check.choices", { path: `options.${key}`, choices: allowed.join(", ") });
+    }
+  }
+  if (opts["draft"] !== undefined && typeof opts["draft"] !== "boolean") return t("gen.check.boolean", { path: "options.draft" });
+  const group = opts["asset_group_id"];
+  if (group !== undefined) {
+    if (typeof group !== "string") return t("gen.check.string", { path: "options.asset_group_id" });
+    const bytes = Buffer.byteLength(group, "utf8");
+    if (bytes > 64) return t("gen.rule.vega.assetGroupTooLong", { len: bytes });
+  }
+
+  const content = body["content"];
+  if (!Array.isArray(content) || content.length === 0) return t("gen.rule.vega.contentRequired");
+  const blocks = content as Obj[];
+  const isDraftBlock = (b: unknown): boolean => Boolean(b && typeof b === "object" && (b as Obj)["type"] === "draft_task");
+  if (blocks.some(isDraftBlock)) {
+    // 正片：仅 1.5 Pro；只传一个 draft_task 元素；resolution 须显式 1080P / 4K；不带 duration / ratio / omni
+    if (model !== WAND_VEGA_1_5_PRO) return t("gen.rule.vega.draftTaskModelOnly");
+    if (blocks.length !== 1) return t("gen.rule.vega.draftTaskAlone");
+    if (!str(pick(blocks[0], "draft_task.id"))?.trim()) return t("gen.rule.vega.draftTaskId");
+    if (resolution !== "1080P" && resolution !== "4K") return t("gen.rule.vega.draftTaskResolution");
+    if (body["duration"] !== undefined) return t("gen.rule.vega.draftTaskExtra", { field: "duration" });
+    if (body["ratio"] !== undefined) return t("gen.rule.vega.draftTaskExtra", { field: "ratio" });
+    if (opts["omni_reference_task_type"] !== undefined) return t("gen.rule.vega.draftTaskExtra", { field: "options.omni_reference_task_type" });
+    if (opts["draft"] === true) return t("gen.rule.vega.draftTaskWithDraft");
+    return undefined;
+  }
+
+  let textLen = 0;
+  let hasFirst = false;
+  let hasLast = false;
+  let hasRefImage = false;
+  let hasRefVideo = false;
+  let hasRefAudio = false;
+  for (const b of blocks) {
+    if (!b || typeof b !== "object" || Array.isArray(b)) return t("gen.rule.vega.badType", { type: "?" });
+    const type = str(b["type"]) ?? "";
+    if (!WAND_VEGA_CONTENT_TYPES.includes(type)) return t("gen.rule.vega.badType", { type: type || "?" });
+    if (type === "text") {
+      const text = str(b["text"]) ?? "";
+      if (!text.trim()) return t("gen.rule.content.textEmpty");
+      textLen += [...text].length;
+      continue;
+    }
+    if (!str(pick(b, `${type}.url`))?.trim()) return t("gen.rule.content.urlEmpty", { type });
+    const role = str(b["role"]);
+    if (!role || !CONTENT_ROLES[type]!.includes(role)) {
+      return t("gen.rule.content.roleMismatch", { type, roles: CONTENT_ROLES[type]!.join(" / ") });
+    }
+    if (role === "first_frame") hasFirst = true;
+    else if (role === "last_frame") hasLast = true;
+    else if (role === "reference_image") hasRefImage = true;
+    else if (role === "reference_video") hasRefVideo = true;
+    else if (role === "reference_audio") hasRefAudio = true;
+  }
+  if (textLen > WAND_VEGA_TEXT_MAX) return t("gen.rule.vega.textTooLong", { len: textLen, max: WAND_VEGA_TEXT_MAX });
+  // 首尾帧与参考素材不可混用；Pro 系列 / 1.5 Flash 不支持仅传尾帧
+  if ((hasFirst || hasLast) && (hasRefImage || hasRefVideo || hasRefAudio)) return t("gen.rule.vega.mixFramesRef");
+  if (hasLast && !hasFirst) return t("gen.rule.vega.lastNeedsFirst");
+  // 1.0 系不可仅输入参考音频
+  if (WAND_VEGA_1_0_SERIES.includes(model) && hasRefAudio && !hasRefImage && !hasRefVideo) return t("gen.rule.vega.audioOnly");
+  // 样片须显式 resolution=480P
+  if (opts["draft"] === true && resolution !== "480P") return t("gen.rule.vega.draftNeeds480p");
+  // 全能参考：edit / extend 须含参考视频；ratio 须 adaptive 或不传；edit 还须 duration 显式 -1
+  const omni = str(opts["omni_reference_task_type"]);
+  if (omni === "edit") {
+    if (!hasRefVideo) return t("gen.rule.vega.omniEditVideo");
+    if (body["ratio"] !== undefined && body["ratio"] !== "adaptive") return t("gen.rule.vega.omniEditRatio");
+    if (duration !== -1) return t("gen.rule.vega.omniEditDuration");
+  } else if (omni === "extend") {
+    if (!hasRefVideo) return t("gen.rule.vega.omniExtendVideo");
+    if (body["ratio"] !== undefined && body["ratio"] !== "adaptive") return t("gen.rule.vega.omniExtendRatio");
+  }
+  return undefined;
+}
+
 const WAND_VIDEO: FamilySpec = {
   id: "wand-video",
-  // 提示词上限（调用指南口径）；content 内 text 块校验复用同一常量
+  // 提示词上限（1.0-lite 调用指南口径）；content 内 text 块校验复用同一常量
   maxPromptChars: WAND_TEXT_MAX,
   kind: "video",
-  models: ["wand-vega-video-1.0-lite"],
+  models: [WAND_VEGA_LITE, ...WAND_VEGA_PRO_SERIES],
   sync: false,
   params: [
-    A("content", T("多模态输入（至少 1 个 text 块；图片与音频可传本地文件，自动内联为 data URL（音频须 2~15 秒）；视频素材仅公网 URL）", "Multimodal input (at least one text block; images and audio may be local files, inlined as data URLs (audio 2~15 s); video materials public URL only)"), {
+    A("content", T(
+      "多模态输入（至少 1 个元素；1.0-lite 须至少 1 个 text 块，Pro 系列 / 1.5 Flash 的 text 非必需、可只传素材；type=draft_task 传样片任务 ID 生成正片（仅 1.5 Pro）。图片与音频可传本地文件，自动内联为 data URL（音频须 2~15 秒）；视频素材仅公网 URL）",
+      "Multimodal input (at least one element; 1.0-lite requires at least one text block, while the Pro series / 1.5 Flash do not require text and accept materials alone; type=draft_task references a draft task ID to render the final video (1.5 Pro only). Images and audio may be local files, inlined as data URLs (audio 2-15 s); video materials public URL only)",
+    ), {
       required: true,
       // 上游行为：image_url / audio_url 支持 data URL 内联（音频须 2000~15000 ms，否则 InvalidParameter）；
       // video_url 仅公网 URL（内联报 400）；裸 Base64（无 data: 前缀）报 400（scheme not supported）。
@@ -1710,24 +1836,47 @@ const WAND_VIDEO: FamilySpec = {
         IMG("urlOnly", ["video_url.url"]),
         MEDIA("dataUrl", ["audio_url.url"], { formats: ["wav", "mp3"], maxBytes: 15_000_000 }),
       ],
-      fields: CONTENT_FIELDS(
-        ["text", "image_url", "video_url", "audio_url"],
-        ["first_frame", "last_frame", "reference_image", "reference_video", "reference_audio"],
-        ["image_url", "video_url", "audio_url"],
-      ),
+      fields: [
+        ...CONTENT_FIELDS(
+          ["text", "image_url", "video_url", "audio_url", "draft_task"],
+          ["first_frame", "last_frame", "reference_image", "reference_video", "reference_audio"],
+          ["image_url", "video_url", "audio_url"],
+        ),
+        F("draft_task", "object", T("正片引用的样片（type=draft_task，仅 1.5 Pro）", "Draft reference (type=draft_task, 1.5 Pro only)"), {
+          fields: [F("id", "string", T("样片任务 ID", "Draft task ID"))],
+        }),
+      ],
     }),
-    S("resolution", T("清晰度", "Resolution"), { choices: ["768P", "1080P", "2K", "4K"] }),
+    S("resolution", T("清晰度（Pro 系列 / 1.5 Flash：480P / 720P（默认）/ 1080P / 2K / 4K；1.0-lite：768P / 1080P / 2K / 4K）", "Resolution (Pro series / 1.5 Flash: 480P / 720P (default) / 1080P / 2K / 4K; 1.0-lite: 768P / 1080P / 2K / 4K)"), {
+      choices: ["480P", "720P", "768P", "1080P", "2K", "4K"],
+    }),
     S("ratio", T("宽高比（默认 adaptive，由模型或素材决定）", "Aspect ratio (default adaptive: decided by the model or input)"), {
       choices: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"],
     }),
-    N("duration", T("时长秒 4~15（默认 5）", "Duration sec 4~15 (default 5)")),
+    N("duration", T("时长秒，默认 5：1.0 Pro / Pro Fast / Pro Mini 4~15；1.5 Pro / 1.5 Flash 4~30；-1 由模型决定（1.0-lite 4~15）", "Duration sec, default 5: 1.0 Pro / Pro Fast / Pro Mini 4-15; 1.5 Pro / 1.5 Flash 4-30; -1 lets the model decide (1.0-lite 4-15)")),
     O("options", T("高级扩展参数", "Advanced options"), [
       F("return_last_frame", "boolean", T("同时返回尾帧图片（默认 false）", "Also return the last frame (default false)")),
+      F("draft", "boolean", T("样片模式：低成本生成 480P 样片（仅 1.5 Pro；须显式 resolution=480P；正片用 type=draft_task 提交）", "Draft mode: low-cost 480P preview (1.5 Pro only; requires explicit resolution=480P; submit the final video with type=draft_task)"), { models: [WAND_VEGA_1_5_PRO] }),
+      F("omni_reference_task_type", "string", T("全能参考任务类型（仅 1.5 Pro / 1.5 Flash；正片不可传）：auto 自动判定 / reference 参考生 / edit 视频编辑（ratio 须 adaptive 或不传、duration 须 -1）/ extend 视频延长", "Omni-reference task type (1.5 Pro / 1.5 Flash only; not for the final video): auto / reference / edit (ratio adaptive or omitted, duration -1) / extend"), { models: WAND_VEGA_1_5_SERIES, choices: ["auto", "reference", "edit", "extend"] }),
+      F("asset_group_id", "string", T("素材分组 ID（≤64 字节）：请求中的参考图片自动上传并归档到该组", "Asset group ID (<=64 bytes): reference images in the request are uploaded and archived into this group"), { models: WAND_VEGA_PRO_SERIES }),
+      F("audio_mode", "string", T("音频生成开关：auto（默认，由模型决定）/ enable / disable（成片不带音轨）", "Audio generation: auto (default, decided by the model) / enable / disable (no audio track)"), { models: WAND_VEGA_PRO_SERIES, choices: ["auto", "enable", "disable"] }),
+      F("output_format", "string", T("成片文件格式：mp4（默认）/ mov", "Output container: mp4 (default) / mov"), { models: WAND_VEGA_PRO_SERIES, choices: ["mp4", "mov"] }),
     ]),
   ],
   doc: "https://cloud.tencent.com/document/product/1823/138195",
-  // content 结构（至少 1 个非空 text、素材块 role 与 type 匹配）+ text 块长度（调用指南口径）
-  validateBody: (body) => contentBlocksError(body, { exactlyOneText: false, requireRole: true }) ?? contentTextLengthCheck(WAND_TEXT_MAX)(body),
+  validateBody: (body) => {
+    const model = str(body["model"]) ?? "";
+    if (!WAND_VEGA_PRO_SERIES.includes(model)) {
+      // 1.0-lite（及未知模型）保持原有校验：content 结构（至少 1 个非空 text、素材块 role 与 type 匹配）
+      // + text 块长度 8192；resolution 可选范围沿用 lite 口径（480P / 720P 仅新模型支持）
+      const resolution = body["resolution"];
+      if (resolution !== undefined && !WAND_VEGA_LITE_RESOLUTIONS.includes(String(resolution))) {
+        return t("gen.check.choices", { path: "--resolution", choices: WAND_VEGA_LITE_RESOLUTIONS.join(", ") });
+      }
+      return contentBlocksError(body, { exactlyOneText: false, requireRole: true }) ?? contentTextLengthCheck(WAND_TEXT_MAX)(body);
+    }
+    return wandVegaBodyError(model, body);
+  },
   taskIdOf: (resp) => firstStr(resp, "id", "task_id"),
   query: (_m, id) => ({ method: "GET", path: `/v1/wand/vega-videos/tasks/${encodeURIComponent(id)}` }),
   parse: (resp) => {
@@ -2787,7 +2936,14 @@ export const APIS: ApiRef[] = [
   apiRefOf({ id: "wand/pixverse/reference-to-video", family: PIXVERSE, apiName: "reference-to-video", models: ["pixverse-video-v6.0", "pixverse-video-c1", "pixverse-video-v5.6"] }),
   apiRefOf({ id: "wand/minimax-video/generation", family: MINIMAX_V1 }),
   apiRefOf({ id: "wand/minimax-video-v2/generation", family: MINIMAX_V2 }),
-  apiRefOf({ id: "wand/vega-videos/tasks", family: WAND_VIDEO }),
+  apiRefOf({
+    id: "wand/vega-videos/tasks",
+    family: WAND_VIDEO,
+    modelNote: T(
+      "模型差异：wand-vega-video-1.0-lite 须至少 1 个 text 块、提示词上限 8192、分辨率 768P 起；Pro 系列（1.0-pro / 1.0-pro-fast / 1.0-pro-mini / 1.5-pro）与 1.5-flash 的 text 非必需，提示词拼接上限 204800，分辨率 480P / 720P（默认）/ 1080P / 2K / 4K，duration 1.0 系 4~15、1.5 系 4~30（或 -1）；样片 / 正片（options.draft、type=draft_task）仅 1.5-pro；全能参考（options.omni_reference_task_type）仅 1.5-pro / 1.5-flash",
+      "Model differences: wand-vega-video-1.0-lite requires at least one text block, prompt limit 8192, resolution from 768P; the Pro series (1.0-pro / 1.0-pro-fast / 1.0-pro-mini / 1.5-pro) and 1.5-flash do not require text, concatenated prompt limit 204800, resolution 480P / 720P (default) / 1080P / 2K / 4K, duration 4-15 for 1.0 and 4-30 (or -1) for 1.5; draft / final (options.draft, type=draft_task) is 1.5-pro only; omni reference (options.omni_reference_task_type) is 1.5-pro / 1.5-flash only",
+    ),
+  }),
   apiRefOf({ id: "wand/videos/previs", family: WAND_PREVIS }),
   // ---- 3D ----
   apiRefOf({
