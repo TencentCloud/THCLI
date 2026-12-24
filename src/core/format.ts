@@ -289,11 +289,11 @@ export function stackedChart(
   glyphAt: (seriesIndex: number, isRest: boolean) => string,
   colorize: (seriesIndex: number, text: string, isRest: boolean) => string,
 ): ChartLines {
-  const points = series[0]?.values.length ?? 0;
+  const points = series.reduce((n, s) => Math.max(n, s.values.length), 0);
   const columnTotals = Array.from({ length: points }, (_, i) =>
     series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0),
   );
-  const peak = Math.max(0, ...columnTotals);
+  const peak = columnTotals.reduce((max, value) => Math.max(max, value), 0);
 
   // 26 而非 24：查 24 小时常返回 25 个点（含跨日边界那个），差一个就掉到 2 列宽，
   // 图会明显变窄且与相邻粒度的图不一致
@@ -312,7 +312,9 @@ export function stackedChart(
       // 有量就至少画一格，否则占比极小的时间点会整根消失，看着像没用量
       const barHeight = Math.max(1, Math.round((columnTotal / peak) * STACK_HEIGHT));
       for (let r = 0; r < barHeight && r < STACK_HEIGHT; r += 1) {
-        const cellValue = ((r + 0.5) / STACK_HEIGHT) * peak;
+        // 极小柱补到一格时，格中心可能高于整根柱子，改用实际柱高的中点确定归属。
+        const center = ((r + 0.5) / STACK_HEIGHT) * peak;
+        const cellValue = center > columnTotal ? columnTotal / 2 : center;
         let cumulative = 0;
         let owner = series.length - 1;
         for (let si = 0; si < series.length; si += 1) {
