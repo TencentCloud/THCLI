@@ -247,6 +247,25 @@ describe("stackedChart", () => {
     assert.notEqual(bottom[barStart + 3], " ", "值为 1 的点也该有一格");
   });
 
+  it("极小柱只标记实际有用量的系列，不把它归到末尾的其它组", () => {
+    const series = [
+      { name: "a", values: [1000, 1, 0], total: 1001 },
+      { name: "b", values: [0, 0, 1], total: 1 },
+      { name: "rest", values: [0, null, 0], total: 0, isRest: true },
+    ];
+    const c = stackedChart(series, label, fmt, (i) => "ABR"[i]!, plain);
+    assert.equal(c.rows.at(-1)!.split("┤")[1], "AAAAAABBB");
+  });
+
+  it("首个系列缺少末尾数据时保留其他系列在该时刻的用量", () => {
+    const series = [
+      { name: "a", values: [1], total: 1 },
+      { name: "b", values: [0, 1], total: 1 },
+    ];
+    const c = stackedChart(series, label, fmt, (i) => "AB"[i]!, plain);
+    assert.equal(c.rows.at(-1)!.split("┤")[1], "AAABBB");
+  });
+
   it("空系列不抛错", () => {
     assert.doesNotThrow(() => stackedChart([], label, fmt, glyph, plain));
   });
