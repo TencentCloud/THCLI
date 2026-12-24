@@ -413,8 +413,151 @@ describe("请求体校验（适用模型 / 必填 / 互斥）", () => {
     ok(W, { ...wb, content: [{ type: "text", text: "a" }, { type: "text", text: "b" }, img("first_frame"), { type: "video_url", video_url: { url: "https://x/v.mp4" }, role: "reference_video" }] });
   });
 
-  it("MiniMax H3：图生（首尾帧）与参考生 role 互斥；extra.prompt_expansion_mode 非 h3-max 放行（服务端忽略）", () => {
-    const H = "wand/minimax-video-v2/generation";
+  it("WAND vega-videos Pro 系列 / 1.5 Flash：5 个模型入表，1.0-lite 保持原有校验", () => {
+    const W = "wand/vega-videos/tasks";
+    assert.deepEqual(ep(W).models, [
+      "wand-vega-video-1.0-lite",
+      "wand-vega-video-1.0-pro",
+      "wand-vega-video-1.5-pro",
+      "wand-vega-video-1.0-pro-fast",
+      "wand-vega-video-1.0-pro-mini",
+      "wand-vega-video-1.5-flash",
+    ]);
+    const lite = { model: "wand-vega-video-1.0-lite" };
+    // 1.0-lite 原样：至少 1 个 text 块、text 上限 8192、768P 起（480P / 720P 不在可选范围）
+    bad(W, { ...lite, content: [{ type: "image_url", image_url: { url: "https://x/a.jpg" }, role: "reference_image" }] }, /at least one type=text element/);
+    bad(W, { ...lite, content: [{ type: "text", text: "a".repeat(8193) }] }, /content\[\]\.text is 8193 characters/);
+    bad(W, { ...lite, content: [{ type: "text", text: "猫" }], resolution: "480P" }, /--resolution must be one of: 768P, 1080P, 2K, 4K/);
+    ok(W, { ...lite, content: [{ type: "text", text: "猫" }], resolution: "768P" });
+    // 新模型解析与 lite 同构
+    const r = familyOf("wand-vega-video-1.5-pro")!.parse({ status: "succeeded", content: { video_url: "https://w.mp4", last_frame_url: "https://w-last.png" } });
+    assert.deepEqual([r.state, r.urls, r.extraUrls], ["succeeded", ["https://w.mp4"], ["https://w-last.png"]]);
+  });
+
+  it("WAND vega-videos Pro 系列 / 1.5 Flash：text 非必需、时长与分辨率按模型、提示词拼接上限 204800", () => {
+    const W = "wand/vega-videos/tasks";
+    const P = "wand-vega-video-1.0-pro";
+    const P15 = "wand-vega-video-1.5-pro";
+    const F15 = "wand-vega-video-1.5-flash";
+    const text = [{ type: "text", text: "猫" }];
+    const img = (role: string) => ({ type: "image_url", image_url: { url: "https://x/a.jpg" }, role });
+    const aud = { type: "audio_url", audio_url: { url: "https://x/a.mp3" }, role: "reference_audio" };
+    // text 非必需：仅参考素材也可发起
+    ok(W, { model: P, content: [img("reference_image")] });
+    // 1.0 系不可仅参考音频；1.5 系不拦
+    bad(W, { model: P, content: [aud] }, /cannot take only reference audio/);
+    bad(W, { model: "wand-vega-video-1.0-pro-fast", content: [aud] }, /cannot take only reference audio/);
+    bad(W, { model: "wand-vega-video-1.0-pro-mini", content: [aud] }, /cannot take only reference audio/);
+    ok(W, { model: P, content: [img("reference_image"), aud] });
+    ok(W, { model: F15, content: [aud] });
+    // 时长：1.0 系 4~15；1.5 系 4~30；-1 由模型决定
+    ok(W, { model: P, content: text, duration: 15 });
+    ok(W, { model: P, content: text, duration: 4 });
+    ok(W, { model: P, content: text, duration: -1 });
+    bad(W, { model: P, content: text, duration: 16 }, /wand-vega-video-1\.0-pro duration must be an integer from 4 to 15, or -1/);
+    bad(W, { model: P, content: text, duration: 3 }, /duration must be an integer from 4 to 15/);
+    ok(W, { model: P15, content: text, duration: 30 });
+    ok(W, { model: F15, content: text, duration: -1 });
+    bad(W, { model: P15, content: text, duration: 31 }, /duration must be an integer from 4 to 30/);
+    bad(W, { model: F15, content: text, duration: 3 }, /duration must be an integer from 4 to 30/);
+    bad(W, { model: P, content: text, duration: 5.5 }, /duration must be an integer from 4 to 15/);
+    // 分辨率：Pro 系列 / 1.5 Flash 支持 480P~4K，不支持 768P
+    ok(W, { model: P, content: text, resolution: "480P" });
+    ok(W, { model: F15, content: text, resolution: "720P" });
+    bad(W, { model: P, content: text, resolution: "768P" }, /wand-vega-video-1\.0-pro resolution must be one of 480P \/ 720P \/ 1080P \/ 2K \/ 4K/);
+    // 多个 text 拼接后上限 204800
+    const part = (ch: string, n: number) => ({ type: "text", text: ch.repeat(n) });
+    ok(W, { model: P, content: [part("a", 100_000), part("b", 100_000), part("c", 4800)] });
+    bad(W, { model: P, content: [part("a", 100_000), part("b", 100_000), part("c", 4801)] }, /concatenated text in content is 204801 characters, over the 204800-character limit/);
+    // content 须非空（空数组按未传报必填）；非数组 / 未知 type 拒绝
+    bad(W, { model: P, content: [] }, /--content is required/);
+    bad(W, { model: P, content: "text" }, /non-empty array/);
+    bad(W, { model: P, content: [{ type: "blender_url", url: "u" }] }, /unsupported element type blender_url/);
+  });
+
+  it("WAND vega-videos Pro 系列：首尾帧与参考素材互斥、不能仅传尾帧、素材 role 校验", () => {
+    const W = "wand/vega-videos/tasks";
+    const P = "wand-vega-video-1.0-pro";
+    const img = (role: string) => ({ type: "image_url", image_url: { url: "https://x/a.jpg" }, role });
+    const vid = { type: "video_url", video_url: { url: "https://x/v.mp4" }, role: "reference_video" };
+    ok(W, { model: P, content: [img("first_frame"), img("last_frame")] });
+    bad(W, { model: P, content: [img("last_frame")] }, /last_frame alone is not supported/);
+    bad(W, { model: P, content: [img("first_frame"), img("reference_image")] }, /cannot be mixed with reference materials/);
+    ok(W, { model: P, content: [img("reference_image"), vid, { type: "audio_url", audio_url: { url: "https://x/a.mp3" }, role: "reference_audio" }] });
+    bad(W, { model: P, content: [{ type: "text", text: "猫" }, { type: "image_url", image_url: { url: "https://x/a.jpg" } }] }, /type=image_url elements in --content must set role \(one of: first_frame \/ last_frame \/ reference_image\)/);
+    bad(W, { model: P, content: [{ type: "text", text: "猫" }, { type: "video_url", video_url: { url: "https://x/v.mp4" }, role: "reference_image" }] }, /type=video_url .* reference_video/);
+    bad(W, { model: P, content: [{ type: "text", text: " " }] }, /non-empty text/);
+    bad(W, { model: P, content: [{ type: "image_url", image_url: { url: "" }, role: "reference_image" }] }, /non-empty image_url\.url/);
+  });
+
+  it("WAND vega-videos 1.5 Pro：样片 / 正片（options.draft / type=draft_task）", () => {
+    const W = "wand/vega-videos/tasks";
+    const P15 = "wand-vega-video-1.5-pro";
+    const P10 = "wand-vega-video-1.0-pro";
+    const text = [{ type: "text", text: "猫" }];
+    ok(W, { model: P15, content: text, resolution: "480P", options: { draft: true } });
+    bad(W, { model: P15, content: text, options: { draft: true } }, /requires an explicit resolution=480P/);
+    bad(W, { model: P15, content: text, resolution: "1080P", options: { draft: true } }, /requires an explicit resolution=480P/);
+    bad(W, { model: P10, content: text, resolution: "480P", options: { draft: true } }, /--options\.draft is only supported by wand-vega-video-1\.5-pro/);
+    bad(W, { model: "wand-vega-video-1.5-flash", content: text, resolution: "480P", options: { draft: true } }, /--options\.draft is only supported by wand-vega-video-1\.5-pro/);
+    // 正片：只传 draft_task 元素，resolution 须显式 1080P / 4K
+    const fin = (id: string) => [{ type: "draft_task", draft_task: { id } }];
+    ok(W, { model: P15, content: fin("d-1"), resolution: "1080P" });
+    ok(W, { model: P15, content: fin("d-1"), resolution: "4K" });
+    bad(W, { model: P15, content: fin("d-1") }, /requires an explicit resolution=1080P or 4K/);
+    bad(W, { model: P15, content: fin("d-1"), resolution: "720P" }, /requires an explicit resolution=1080P or 4K/);
+    bad(W, { model: P15, content: fin("  "), resolution: "1080P" }, /non-empty draft_task\.id/);
+    bad(W, { model: P15, content: [...fin("d-1"), ...text], resolution: "1080P" }, /must be the only element/);
+    bad(W, { model: P15, content: fin("d-1"), resolution: "1080P", duration: 10 }, /cannot be combined with duration/);
+    bad(W, { model: P15, content: fin("d-1"), resolution: "1080P", ratio: "16:9" }, /cannot be combined with ratio/);
+    bad(W, { model: P15, content: fin("d-1"), resolution: "1080P", options: { omni_reference_task_type: "extend" } }, /cannot be combined with options\.omni_reference_task_type/);
+    bad(W, { model: P15, content: fin("d-1"), resolution: "1080P", options: { draft: true } }, /cannot be combined with options\.draft/);
+    bad(W, { model: P10, content: fin("d-1"), resolution: "1080P" }, /draft_task \(final video\) is only supported by wand-vega-video-1\.5-pro/);
+  });
+
+  it("WAND vega-videos 1.5 Pro / 1.5 Flash：全能参考 omni_reference_task_type", () => {
+    const W = "wand/vega-videos/tasks";
+    const P15 = "wand-vega-video-1.5-pro";
+    const F15 = "wand-vega-video-1.5-flash";
+    const P10 = "wand-vega-video-1.0-pro";
+    const vid = { type: "video_url", video_url: { url: "https://x/v.mp4" }, role: "reference_video" };
+    const t = (text: string) => [{ type: "text", text }];
+    ok(W, { model: F15, content: [...t("改背景"), vid], ratio: "adaptive", duration: -1, options: { omni_reference_task_type: "edit" } });
+    ok(W, { model: P15, content: [...t("延长"), vid], ratio: "adaptive", duration: 10, options: { omni_reference_task_type: "extend" } });
+    ok(W, { model: P15, content: [...t("参考")], options: { omni_reference_task_type: "auto" } });
+    ok(W, { model: F15, content: [...t("参考")], options: { omni_reference_task_type: "reference" } });
+    // edit：须 reference_video、ratio 为 adaptive 或不传、duration 显式 -1
+    bad(W, { model: F15, content: t("改"), options: { omni_reference_task_type: "edit" } }, /edit requires at least one role=reference_video/);
+    bad(W, { model: F15, content: [...t("改"), vid], ratio: "16:9", duration: -1, options: { omni_reference_task_type: "edit" } }, /edit requires ratio to be adaptive or omitted/);
+    bad(W, { model: F15, content: [...t("改"), vid], options: { omni_reference_task_type: "edit" } }, /edit requires duration to be explicitly -1/);
+    ok(W, { model: F15, content: [...t("改"), vid], duration: -1, options: { omni_reference_task_type: "edit" } });
+    // extend：须 reference_video、ratio 为 adaptive 或不传
+    bad(W, { model: P15, content: t("延"), options: { omni_reference_task_type: "extend" } }, /extend requires at least one role=reference_video/);
+    bad(W, { model: P15, content: [...t("延"), vid], ratio: "16:9", options: { omni_reference_task_type: "extend" } }, /extend requires ratio to be adaptive or omitted/);
+    // 1.0 系列不支持；枚举校验
+    bad(W, { model: P10, content: t("参考"), options: { omni_reference_task_type: "reference" } }, /--options\.omni_reference_task_type is only supported by/);
+    bad(W, { model: P15, content: t("参考"), options: { omni_reference_task_type: "foo" } }, /options\.omni_reference_task_type must be one of: auto, reference, edit, extend/);
+  });
+
+  it("WAND vega-videos Pro 系列：options 扩展字段（asset_group_id / audio_mode / output_format）与模型限定", () => {
+    const W = "wand/vega-videos/tasks";
+    const P = "wand-vega-video-1.0-pro";
+    const text = [{ type: "text", text: "猫" }];
+    ok(W, { model: P, content: text, options: { audio_mode: "disable", output_format: "mov", asset_group_id: "g-1", return_last_frame: true } });
+    ok(W, { model: P, content: text, options: { audio_mode: "auto", output_format: "mp4" } });
+    bad(W, { model: P, content: text, options: { output_format: "MP4" } }, /options\.output_format must be one of: mp4, mov/);
+    bad(W, { model: P, content: text, options: { audio_mode: "off" } }, /options\.audio_mode must be one of: auto, enable, disable/);
+    bad(W, { model: P, content: text, options: { asset_group_id: "x".repeat(65) } }, /options\.asset_group_id must be at most 64 bytes \(got 65 bytes\)/);
+    ok(W, { model: P, content: text, options: { asset_group_id: "x".repeat(64) } });
+    bad(W, { model: "wand-vega-video-1.5-pro", content: text, options: { draft: "yes" } }, /options\.draft must be true or false/);
+    // 1.0-lite 不支持新扩展字段
+    const lite = { model: "wand-vega-video-1.0-lite", content: text };
+    bad(W, { ...lite, options: { output_format: "mp4" } }, /--options\.output_format is only supported by/);
+    bad(W, { ...lite, options: { asset_group_id: "g" } }, /--options\.asset_group_id is only supported by/);
+    ok(W, { ...lite, options: { return_last_frame: true } });
+  });
+
+  it("MiniMax H3：图生（首尾帧）与参考生 role 互斥；extra.prompt_expansion_mode 非 h3-max 放行（服务端忽略）", () => {    const H = "wand/minimax-video-v2/generation";
     const base = { model: "minimax-video-h3", resolution: "768P", duration: 6, ratio: "16:9" };
     const text = { type: "text", text: "猫" };
     ok(H, { ...base, content: [text, { type: "image_url", image_url: { url: "https://x/a.jpg" }, role: "first_frame" }, { type: "image_url", image_url: { url: "https://x/b.jpg" }, role: "last_frame" }] });
@@ -1232,3 +1375,4 @@ describe("模型族的厂商标注", () => {
     for (const [model, vendor] of expect) assert.equal(familyOf(model)?.vendor, vendor, model);
   });
 });
+

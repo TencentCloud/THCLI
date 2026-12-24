@@ -7,6 +7,20 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- **`+gen wand/vega-videos/tasks` 新增 5 个 WAND 视频模型**（白名单模型，需先联系开白）：`wand-vega-video-1.0-pro`、`wand-vega-video-1.5-pro`、`wand-vega-video-1.0-pro-fast`、`wand-vega-video-1.0-pro-mini`、`wand-vega-video-1.5-flash`。`wand-vega-video-1.0-lite` 保持原有行为。
+  - 请求体：`content` 的 `text` 元素非必需（可只传参考素材），多个 `text` 按数组顺序拼接后上限 204800 字符；`resolution` 支持 480P / 720P（默认）/ 1080P / 2K / 4K；`duration` 1.0 系 4~15、1.5 系 4~30，或 `-1` 由模型决定。
+  - `content` 新增 `type=draft_task`（正片，`draft_task.id` 为样片任务 ID，仅 1.5 Pro，须显式 `resolution=1080P` 或 `4K`，不可再传 text / 素材 / `duration` / `ratio` / `omni_reference_task_type`）。
+  - `options` 新增 `draft`（样片模式，仅 1.5 Pro，须显式 `resolution=480P`）、`omni_reference_task_type`（`auto` / `reference` / `edit` / `extend`，仅 1.5 Pro / 1.5 Flash；`edit` 须含 `reference_video`、`ratio` 为 adaptive 或不传、`duration` 显式 `-1`；`extend` 须含 `reference_video`、`ratio` 为 adaptive 或不传）、`asset_group_id`（≤64 字节）、`audio_mode`（`auto` / `enable` / `disable`）、`output_format`（`mp4` / `mov`）。
+  - 本地校验：首尾帧与参考素材不可混用；不可仅传尾帧；1.0 Pro / Pro Fast / Pro Mini 不可仅输入参考音频；`options.draft=true` 不可与 `type=draft_task` 同传。
+
+### 变更
+
+- `+gen wand/vega-videos/tasks` 现支持多个模型，调用须显式传 `--model`；原 1.0-lite 用户请加 `--model wand-vega-video-1.0-lite`。
+
 ## [1.0.4]
 
 ### 新增

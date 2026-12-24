@@ -7,6 +7,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Five new WAND video models for `+gen wand/vega-videos/tasks`** (allow-list models; contact support to enable): `wand-vega-video-1.0-pro`, `wand-vega-video-1.5-pro`, `wand-vega-video-1.0-pro-fast`, `wand-vega-video-1.0-pro-mini`, and `wand-vega-video-1.5-flash`. `wand-vega-video-1.0-lite` keeps its existing behavior.
+  - Request body: `content` no longer requires a `text` element (reference materials alone are allowed); multiple `text` elements are concatenated in array order up to 204800 characters; `resolution` accepts 480P / 720P (default) / 1080P / 2K / 4K; `duration` is 4-15 for the 1.0 series and 4-30 for the 1.5 series, or `-1` to let the model decide.
+  - New `content` element `type=draft_task` (final video; `draft_task.id` is the draft task ID; 1.5 Pro only; requires an explicit `resolution=1080P` or `4K`; cannot be combined with text / materials / `duration` / `ratio` / `omni_reference_task_type`).
+  - New `options` fields: `draft` (draft mode; 1.5 Pro only; requires an explicit `resolution=480P`), `omni_reference_task_type` (`auto` / `reference` / `edit` / `extend`; 1.5 Pro / 1.5 Flash only; `edit` requires a `reference_video`, ratio adaptive or omitted, and duration explicitly `-1`; `extend` requires a `reference_video` and ratio adaptive or omitted), `asset_group_id` (<=64 bytes), `audio_mode` (`auto` / `enable` / `disable`), and `output_format` (`mp4` / `mov`).
+  - Local validation: first/last frames cannot be mixed with reference materials; last_frame alone is not supported; 1.0 Pro / Pro Fast / Pro Mini cannot take only reference audio; `options.draft=true` cannot be combined with `type=draft_task`.
+
+### Changed
+
+- `+gen wand/vega-videos/tasks` now supports multiple models and requires an explicit `--model`; existing 1.0-lite users should add `--model wand-vega-video-1.0-lite`.
+
 ## [1.0.4]
 
 ### Added

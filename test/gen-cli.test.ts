@@ -101,9 +101,9 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
 
     // vega：image_url / audio_url 本地文件编码为 data URL（audio 时长须 2~15s）；
     // video_url 仅公网 URL（拒绝内联 base64）
-    const v = body(["wand/vega-videos/tasks", "--content", `[{"type":"text","text":"cat"},{"type":"image_url","image_url":{"url":"${png}"},"role":"first_frame"}]`]);
+    const v = body(["wand/vega-videos/tasks", "--model", "wand-vega-video-1.0-lite", "--content", `[{"type":"text","text":"cat"},{"type":"image_url","image_url":{"url":"${png}"},"role":"first_frame"}]`]);
     assert.match((v["content"] as Array<{ image_url: { url: string } }>)[1]!.image_url.url, /^data:image\/png;base64,/);
-    const v2 = body(["wand/vega-videos/tasks", "--content", `[{"type":"text","text":"cat"},{"type":"audio_url","audio_url":{"url":"${mp3}"},"role":"reference_audio"}]`]);
+    const v2 = body(["wand/vega-videos/tasks", "--model", "wand-vega-video-1.0-lite", "--content", `[{"type":"text","text":"cat"},{"type":"audio_url","audio_url":{"url":"${mp3}"},"role":"reference_audio"}]`]);
     assert.match((v2["content"] as Array<{ audio_url: { url: string } }>)[1]!.audio_url.url, /^data:audio\/mpeg;base64,/);
 
     // ASR 同步 data：本地文件 → 裸 Base64（无 data: 前缀）
@@ -248,7 +248,7 @@ describe("+gen 接口字段 flag（--dry-run）", () => {
 
   it("本地校验：只收 URL 的字段拒本地文件；模型不支持的字段报错；必填缺失报错", () => {
     // vega video_url 仅公网 URL（拒绝内联 base64）：本地 mp4 直接拦截
-    assert.match(run(["wand/vega-videos/tasks", "--content", `[{"type":"video_url","video_url":{"url":"${mp4}"}}]`]).out, /only accepts public URLs/);
+    assert.match(run(["wand/vega-videos/tasks", "--model", "wand-vega-video-1.0-lite", "--content", `[{"type":"video_url","video_url":{"url":"${mp4}"}}]`]).out, /only accepts public URLs/);
     assert.match(run(["api/3d/submit", "--model", "hy-3d-express", "--prompt", "x", "--face-count", "10000"]).out, /only supported by hy-3d-3\.0 \/ hy-3d-3\.1/);
     assert.match(run(["wand/minimax-tts/sync_tts", "--model", "minimax-speech-2.8-hd", "--text", "hi"]).out, /--voice-setting is required/);
   });
