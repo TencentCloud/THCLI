@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
@@ -34,7 +35,7 @@ afterEach(() => {
 
 /** 在隔离 HOME 的子进程里调 saveCredential，keepIdentity 透传第五个参数 */
 function runSave(keepIdentity: boolean): void {
-  const oauthModule = path.join(process.cwd(), "dist-test", "src", "core", "oauth.js");
+  const oauthModule = pathToFileURL(path.join(process.cwd(), "dist-test", "src", "core", "oauth.js")).href;
   const script = `
     const { saveCredential } = await import(${JSON.stringify(oauthModule)});
     const token = { openId: "oid", accessToken: "at", refreshToken: "rt",
@@ -43,7 +44,7 @@ function runSave(keepIdentity: boolean): void {
     saveCredential(token, cred, "default", "cn", ${keepIdentity});
   `;
   execFileSync("node", ["--input-type=module", "-e", script], {
-    env: { ...process.env, HOME: home },
+    env: { ...process.env, HOME: home, USERPROFILE: home },
     encoding: "utf8",
   });
 }

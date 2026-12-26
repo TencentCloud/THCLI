@@ -19,7 +19,7 @@ function run(args: string[]): string {
   try {
     return execFileSync("node", [CLI, ...args], {
       encoding: "utf8",
-      env: { ...process.env, HOME: home, THCLI_LANG: "" },
+      env: { ...process.env, HOME: home, USERPROFILE: home, THCLI_LANG: "" },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 60_000,
     });
