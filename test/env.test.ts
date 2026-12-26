@@ -72,7 +72,7 @@ function run(args: string[], config?: unknown): string {
   }
   try {
     // 子进程用自己的临时 HOME 下的 config.json，不能继承父进程为隔离设的 THCLI_CONFIG
-    const childEnv: NodeJS.ProcessEnv = { ...process.env, HOME: home, THCLI_LANG: "" };
+    const childEnv: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, THCLI_LANG: "" };
     delete childEnv["THCLI_CONFIG"];
     return execFileSync("node", [CLI, ...args], {
       encoding: "utf8",
