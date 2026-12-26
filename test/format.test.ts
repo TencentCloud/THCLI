@@ -48,6 +48,19 @@ describe("displayWidth", () => {
     assert.equal(displayWidth("模型"), 4);
     assert.equal(displayWidth("模型abc"), 7);
   });
+
+  it("扩展区汉字与常用汉字占相同列宽", () => {
+    assert.equal(displayWidth("𠮷野"), 4);
+    assert.equal(pad("𠮷野", 3), "𠮷…");
+    assert.deepEqual(wrapCell("𠮷野家", 4), ["𠮷野", "家"]);
+  });
+
+  it("组合重音不额外占列，也不与前一个字母拆开", () => {
+    const name = "Cafe\u0301";
+    assert.equal(displayWidth(name), displayWidth("Café"));
+    assert.equal(pad(name, 4), name);
+    assert.deepEqual(wrapCell(name + "茶", 4), [name, "茶"]);
+  });
 });
 
 describe("pad", () => {

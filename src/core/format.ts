@@ -5,10 +5,12 @@ import { t } from "./i18n.js";
  */
 
 /** CJK 及全角字符范围，用于计算终端显示宽度 */
-const CJK_PATTERN = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦]/;
+const CJK_PATTERN = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦\p{Unified_Ideograph}]/u;
 
 /** 一个字符占几列：CJK 及全角标点占 2 列 */
 function charWidth(ch: string): number {
+  // 非间距标记与包围标记附着在前一个字符上，不单独占列。
+  if (/[\p{Mn}\p{Me}]/u.test(ch)) return 0;
   return CJK_PATTERN.test(ch) ? 2 : 1;
 }
 
