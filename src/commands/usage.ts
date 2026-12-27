@@ -32,7 +32,7 @@ import {
 import { colorEnabled, SERIES_CAPACITY, seriesColor, seriesGlyph } from "../core/color.js";
 import { emitJson, isJson } from "../core/output.js";
 import { lang, t } from "../core/i18n.js";
-import { assertRfc3339, toOffsetIso } from "../core/time.js";
+import { assertRfc3339, defaultTimeRange, toOffsetIso } from "../core/time.js";
 import {
   buildMonitorClient,
   metricLabel,
@@ -77,19 +77,12 @@ function toSeriesArray(value: unknown): Array<number | null> {
   return [];
 }
 
-function defaultTimeRange(): { start: string; end: string } {
-  const now = new Date();
-  const dayAgo = new Date(now.getTime() - 24 * 3600 * 1000);
-  const fmt = (d: Date): string => `${d.toISOString().slice(0, 19)}Z`;
-  return { start: fmt(dayAgo), end: fmt(now) };
-}
-
 function buildParams(opts: Record<string, string>): Record<string, unknown> {
   const dimension = opts["dimension"] ?? "model";
   if (!DIMENSIONS.includes(dimension)) {
     throw new Error(t("usage.badDimension"));
   }
-  const range = defaultTimeRange();
+  const range = defaultTimeRange(opts["endTime"]);
   assertRfc3339(opts["startTime"], "--start-time");
   assertRfc3339(opts["endTime"], "--end-time");
   const params: Record<string, unknown> = {
@@ -523,7 +516,7 @@ async function aigcModelHint(globals: GlobalArgs, model: string): Promise<string
  */
 async function trendCommand(opts: Record<string, string>, globals: GlobalArgs): Promise<void> {
   const period = opts["period"] === undefined ? DEFAULT_PERIOD : Number(opts["period"]);
-  const range = defaultTimeRange();
+  const range = defaultTimeRange(opts["endTime"]);
 
   // 下钻维度：任一给了值就只看那个对象，都不给则是账号整体（全部模型/端点/密钥合计）
   const filters: Record<string, string> = {};

@@ -16,7 +16,7 @@ import { buildClient } from "../core/client.js";
 import type { GlobalArgs } from "../core/credentials.js";
 import { human, pad, verticalChart } from "../core/format.js";
 import { emitJson, isJson } from "../core/output.js";
-import { toOffsetIso } from "../core/time.js";
+import { defaultTimeRange, toOffsetIso } from "../core/time.js";
 import { lang, t } from "../core/i18n.js";
 import {
   buildMonitorClient,
@@ -43,13 +43,6 @@ function perfMetricByKey(key: string): MetricMeta {
     );
   }
   return hit;
-}
-
-function defaultTimeRange(): { start: string; end: string } {
-  const now = new Date();
-  const dayAgo = new Date(now.getTime() - 24 * 3600 * 1000);
-  const fmt = (d: Date): string => `${d.toISOString().slice(0, 19)}Z`;
-  return { start: fmt(dayAgo), end: fmt(now) };
 }
 
 /** X 轴短标签 */
@@ -183,7 +176,7 @@ async function textCommand(opts: Record<string, string>, globals: GlobalArgs): P
   }
 
   const period = opts["period"] === undefined ? DEFAULT_PERIOD : Number(opts["period"]);
-  const range = defaultTimeRange();
+  const range = defaultTimeRange(opts["endTime"]);
 
   // 下钻维度：不给则看账号整体
   const filters: Record<string, string> = {};
@@ -338,7 +331,7 @@ async function modalityCommand(
 
   const metrics = metricsForStrategy(hit.UsageDisplayStrategy);
   const period = opts["period"] === undefined ? DEFAULT_PERIOD : Number(opts["period"]);
-  const range = defaultTimeRange();
+  const range = defaultTimeRange(opts["endTime"]);
   const query = {
     startTime: toOffsetIso(opts["startTime"] ?? range.start),
     endTime: toOffsetIso(opts["endTime"] ?? range.end),
