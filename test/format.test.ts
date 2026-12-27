@@ -162,6 +162,15 @@ describe("verticalChart", () => {
   const label = (i: number): string => `${String(i).padStart(2, "0")}:00`;
   const fmt = (v: number): string => human(v);
 
+  it("首列刻度不会被轴线左侧的留白挤掉", () => {
+    for (const n of [1, 4, 7]) {
+      const c = verticalChart(new Array<number>(n).fill(10), label, fmt);
+      const first = c.axis.indexOf("└") + 1;
+      assert.equal(c.labels.slice(first, first + 5), label(0));
+      assert.ok(c.labels.endsWith(label(n - 1)));
+    }
+  });
+
   it("Y 轴刻度行数固定，图形宽度随点数自适应", () => {
     const c = verticalChart([1, 2, 3], label, fmt);
     assert.equal(c.rows.length, 8);
@@ -214,6 +223,11 @@ describe("stackedChart", () => {
   const fmt = (v: number): string => human(v);
   const glyph = (): string => "#";
   const plain = (_i: number, text: string): string => text;
+
+  it("只有一个时间点时仍显示该柱的时间", () => {
+    const c = stackedChart([{ name: "A", values: [3], total: 3 }], label, fmt, glyph, plain);
+    assert.equal(c.labels.indexOf(label(0)), c.axis.indexOf("└") + 1);
+  });
 
   it("同一柱内自底向上按系列顺序堆叠，不错乱", () => {
     // 真实 bug：先算每段起止行再填，会因取整让同一柱内颜色乱跳。
