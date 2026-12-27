@@ -44,6 +44,14 @@ export function utcRangeEndingAt(end: string, minutes: number): { start: string;
   return { start: utcString(new Date(to.getTime() - minutes * 60 * 1000)), end: utcString(to) };
 }
 
+/** 用量和监控默认查询截止时间之前的 24 小时。保留调用方原有的时间格式校验。 */
+export function defaultTimeRange(endTime?: string): { start: string; end: string } {
+  if (endTime === undefined || Number.isNaN(Date.parse(endTime))) {
+    return utcRangeMinutesAgo(24 * 60);
+  }
+  return utcRangeEndingAt(endTime, 24 * 60);
+}
+
 /**
  * RFC3339 → 带时区偏移的 ISO8601（`2026-08-23T00:00:00+08:00`），按运行机器的本地时区。
  *

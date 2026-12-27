@@ -245,7 +245,7 @@ export const ZH: Messages = {
   "opt.yes": "跳过二次确认",
   "opt.limit": "返回数量，最大 100",
   "opt.offset": "偏移量",
-  "opt.startTime": "起始时间 RFC3339，默认 24 小时前",
+  "opt.startTime": "起始时间 RFC3339，默认为截止时间前 24 小时",
   "opt.endTime": "结束时间 RFC3339，默认现在",
   "opt.tpm": "TPM 限流",
   "opt.model": "只看某个模型（模型名，如 hy3）",

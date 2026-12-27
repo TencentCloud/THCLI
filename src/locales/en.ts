@@ -252,7 +252,7 @@ export const EN: Messages = {
   "opt.yes": "Skip the confirmation prompt",
   "opt.limit": "Number of items to return (max 100)",
   "opt.offset": "Offset",
-  "opt.startTime": "Start time (RFC3339); defaults to 24 hours ago",
+  "opt.startTime": "Start time (RFC3339), defaults to 24 hours before the end time",
   "opt.endTime": "End time (RFC3339); defaults to now",
   "opt.tpm": "TPM rate limit",
   "opt.model": "Filter to one model (model name, e.g. hy3)",
