@@ -153,7 +153,8 @@ function buildAxisLabels(
     marked.unshift(i);
   }
 
-  let labels = " ".repeat(gutter + 2);
+  // 左侧留白由第一次 padEnd 补齐，避免把留白当作前一个标签。
+  let labels = "";
   for (const i of marked) {
     const startCol = gutter + 2 + i * barWidth;
     // 与前一个标签会挤在一起就跳过（+1 保证至少留一个空格）
